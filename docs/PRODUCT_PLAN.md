@@ -42,7 +42,7 @@ Alternatifler ve neden değil:
 | Görsel | **Pillow** + pillow-heif (HEIC/HEIF) + AVIF eklentisi | yeniden boyutlandır, kalite, EXIF temizle, ICO çoklu boyut |
 | Ses / video | **ffmpeg + ffprobe** (PATH'te var, 9.0) | alt süreç, `-progress` ile gerçek yüzde; NVENC/QSV algılama |
 | Office | **pywin32 (win32com)** | Word/Excel/PowerPoint yüklü; PDF→DOCX (Word PDF Reflow), DOC→DOCX, XLS→XLSX, PPT→PPTX, ODT/ODS/ODP→PDF, RTF |
-| Office (Office'siz) | python-docx, python-pptx, openpyxl, mammoth | DOCX→TXT/MD/HTML, XLSX↔CSV, Office olmadan da çalışan yollar |
+| Office (Office'siz) | LibreOffice headless (varsa), PyMuPDF Office desteği, python-docx, python-pptx, openpyxl, mammoth, pdf2docx | Office→PDF için 2. ve 3. kademe; DOCX→TXT/MD/HTML, XLSX↔CSV, PDF→DOCX Office olmadan |
 | Markdown / HTML | markdown-it-py, markdownify | MD→HTML→PDF (PyMuPDF Story) ve tersi |
 | Veri | csv/json (stdlib), PyYAML, tomli-w, openpyxl, (opsiyonel) pandas+pyarrow | CSV↔JSON↔XLSX↔YAML↔XML↔TOML(↔Parquet) |
 | Arşiv | zipfile/tarfile (stdlib), py7zr | ZIP↔7Z↔TAR.GZ, çıkar/oluştur |
@@ -153,8 +153,8 @@ Her converter: `sources`, `targets`, `backend`, `options` şeması, `available()
 | v2.0 kapsamı | Belge+PDF, görsel, ses+video, veri+arşiv+font+altyazı — dördü de |
 | Öne çıkan dönüşüm | AVI → MP4 (H.264/AAC) ön ayar olarak ilk sırada |
 | Ad | "Offline Converter" kalıyor |
-| Office | MS Office COM; LibreOffice kurulmaz, varsa fallback olarak algılanır |
-| ffmpeg | PATH'ten kullanılır; yoksa panelde kurulum yönergesi |
+| Office | Üç kademe, otomatik seçim: (1) MS Office COM → (2) LibreOffice headless (kuruluysa) → (3) yerleşik temel motor (PyMuPDF Office desteği + mammoth/python-docx → HTML → PDF). Office'siz PDF→DOCX için pdf2docx. Bu makinede LibreOffice kurulmaz. |
+| ffmpeg | Derlemede exe klasörüne `tools/ffmpeg/` olarak kopyalanır; çalışma anında önce paket içi, sonra PATH; yoksa panelde kurulum yönergesi |
 | Dağıtım | v2.0: exe klasörü + masaüstü kısayolu + Send-to/Explorer sağ tık (HKCU). v2.1: tepsi + izlenen klasör. Kurulum paketi (Inno Setup) şimdilik yok. |
 
 ### Dağıtım seçenekleri (açıklama)
