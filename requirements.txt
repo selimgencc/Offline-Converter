@@ -1,25 +1,30 @@
-# Offline Converter v2 — runtime dependencies (Python 3.11, Windows)
-# GUI
-PySide6==6.11.2
-# PDF / e-book / built-in Office rendering
+# Offline Converter v2 - runtime dependencies (Python 3.11, Windows). See docs/DESIGN.md section 2.2.
+# GUI (Essentials only; never the full PySide6 / PySide6-Addons)
+PySide6-Essentials==6.11.2
+# PDF, ebooks, SVG, HTML->PDF, built-in Office rendering (AGPL-3.0)
 pymupdf==1.28.2
-# Images
+# Images (AVIF/WebP/JPEG2000/TIFF built in) + HEIC/HEIF
 pillow==12.3.0
 pillow-heif==1.7.0
-# Microsoft Office COM automation (tier 1 Office backend)
+# Office COM automation, shell integration, process control
+comtypes==1.4.16
 pywin32==312
+psutil==7.2.2
 # Office-free document paths
 python-docx==1.2.0
 python-pptx==1.0.2
 openpyxl==3.1.5
+xlrd==2.0.2
 mammoth==1.12.1
-pdf2docx==0.5.13
+striprtf==0.0.33
 # Markdown / HTML
 markdown-it-py==4.2.0
 markdownify==1.2.3
+Pygments==2.21.0
 # Data formats
 PyYAML==6.0.3
 tomli-w==1.2.0
+xmltodict==1.0.4
 charset-normalizer==3.5.1
 # Archives
 py7zr==1.1.3
