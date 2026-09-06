@@ -1201,7 +1201,7 @@ Markers (registered in `pyproject.toml`): `office` (skipped unless all three Pro
 - engine/lanes: with fake converters — lane widths honored (STA lane strictly serial, cpu parallel), per-job cancel, cancel-all kills a running `python -c "time.sleep(30)"` child within 2 s, pause/resume, retry-once on retryable error resets the backend once, watchdog timeout -> FAILED with kind `timeout`, atomic commit (no `*.offconv-tmp-*` left after cancel/failure), progress monotonic within [0, 1], event order per job, folder expansion (recursive / not), MANY_TO_ONE grouping, SKIPPED for unroutable inputs, verify failure -> FAILED.
 - naming: templates and formatting, RENAME `(1)`/`(2)` against disk and against the batch, OVERWRITE, SKIP, SUBDIR, mirror tree, unicode/long paths, illegal characters.
 - verify: each format check on fixtures; a truncated PDF fails.
-- settings: defaults, atomic write, corrupt file recovery, migration from a legacy `~/.converter_settings.json` sample (`{"theme": "flatly", "last_output_dir": "C:/Users/selim/Desktop", "max_workers": 8}`), Store-Python detection with a monkeypatched `sys.executable`.
+- settings: defaults, atomic write, corrupt file recovery, migration from a legacy `~/.converter_settings.json` sample (`{"theme": "flatly", "last_output_dir": "%USERPROFILE%/Desktop", "max_workers": 8}`), Store-Python detection with a monkeypatched `sys.executable`.
 - presets: builtin file loads and validates against real schemas; user override; obsolete key dropped with warning; export/import.
 - history: insert/query/prune/top_targets.
 - errors: HRESULT and stderr pattern map, retryable flags.
