@@ -24,3 +24,6 @@ tmp/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Generated test fixtures (rebuilt by tests/fixtures/make_fixtures.py)
+tests/fixtures/generated/
