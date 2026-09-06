@@ -247,7 +247,7 @@ def convert_powerpoint_to_pdf_safe(input_path, output_path):
         comtypes.CoInitialize()
         powerpoint = comtypes.client.CreateObject("PowerPoint.Application")
         powerpoint.Visible = 1
-        presentation = powerpoint.Presentations.Open(str(temp_in), WithWindow=False)
+        presentation = powerpoint.Presentations.Open(str(temp_in), WithWindow=False, ReadOnly=True)
         presentation.SaveAs(str(temp_out), 32)  # 32 = ppSaveAsPDF
         if not temp_out.exists():
             raise RuntimeError("PDF was not created")
