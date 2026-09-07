@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QStyle,
     QSystemTrayIcon,
     QToolBar,
     QVBoxLayout,
@@ -52,7 +53,13 @@ from offconv.gui.widgets.drop_zone import QUICK_TOOLS_BY_KEY, DropZone
 from offconv.gui.widgets.group_header import GroupHeader
 from offconv.gui.widgets.log_panel import LogPanel
 from offconv.gui.widgets.queue_view import QueueView
-from offconv.gui.widgets.status_bar import BADGE_BACKENDS, BackendBadge, StatusBar
+from offconv.gui.widgets.status_bar import (
+    BADGE_BACKENDS,
+    BackendBadge,
+    StatusBar,
+    badge_label,
+    discard_widget,
+)
 from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.main_window")
@@ -74,14 +81,20 @@ DIALOG_CLASSES: dict[str, tuple[str, str]] = {
 }
 
 
-def fit_to_screen(size: QSize, available: QSize, minimum: QSize = MINIMUM_SIZE) -> QSize:
+def fit_to_screen(size: QSize, available: QSize, minimum: QSize = MINIMUM_SIZE,
+                  chrome: QSize | None = None) -> QSize:
     """Shrink *size* into *available* (never below *minimum*).
 
     The design size is 1180x720, which is one row taller than a 1536x864 screen at 125 % scaling
     (864 / 1.25 = 691 logical pixels), so the first launch clamps instead of opening off-screen.
+    *chrome* is the title bar and border the window manager draws around the client area: without
+    it a window clamped to the full available height still ends up ~24 px too tall and hides the
+    taskbar.
     """
-    width = max(minimum.width(), min(size.width(), max(minimum.width(), available.width())))
-    height = max(minimum.height(), min(size.height(), max(minimum.height(), available.height())))
+    room = available if chrome is None else QSize(max(0, available.width() - chrome.width()),
+                                                  max(0, available.height() - chrome.height()))
+    width = max(minimum.width(), min(size.width(), max(minimum.width(), room.width())))
+    height = max(minimum.height(), min(size.height(), max(minimum.height(), room.height())))
     return QSize(width, height)
 
 
@@ -137,8 +150,7 @@ class Banner(QFrame):
     def show_message(self, text: str, buttons: Sequence[tuple[str, Any]] = (), *,
                      warning: bool = False) -> None:
         for button in self._buttons:
-            self._layout.removeWidget(button)
-            button.deleteLater()
+            discard_widget(button)
         self._buttons = []
         self._label.setText(text)
         for label, callback in buttons:
@@ -184,8 +196,9 @@ class MainWindow(QMainWindow):
 
         self.model = QueueModel(session, self)
         self._build_actions()
-        self._build_central()
+        # The toolbar owns the preset row (Section 6.1), so it is built before the central widget.
         self._build_toolbar()
+        self._build_central()
         self._build_menus()
         self._build_log_dock()
         self._connect_bridge()
@@ -204,13 +217,20 @@ class MainWindow(QMainWindow):
         if self.theme is not None:
             self.theme.changed.connect(self._on_theme_changed)
 
-    @staticmethod
-    def _default_size() -> QSize:
+    def _default_size(self) -> QSize:
         screen = QGuiApplication.primaryScreen()
         if screen is None:  # pragma: no cover - headless without a screen
             return DEFAULT_SIZE
         area = screen.availableGeometry()
-        return fit_to_screen(DEFAULT_SIZE, QSize(area.width(), area.height()))
+        return fit_to_screen(DEFAULT_SIZE, QSize(area.width(), area.height()),
+                             chrome=self.window_chrome())
+
+    def window_chrome(self) -> QSize:
+        """Title bar plus borders: what the frame adds around the client area."""
+        style = self.style()
+        border = style.pixelMetric(QStyle.PixelMetric.PM_MdiSubWindowFrameWidth, None, self)
+        title = style.pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight, None, self)
+        return QSize(2 * border, title + 2 * border)
 
     # ================================================================= layout
     def _build_actions(self) -> None:
@@ -370,11 +390,25 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.view)
         left_layout.addWidget(self.stack, 1)
 
+        # Section 6.1 puts "Hepsini PDF yap" under the queue, not in the toolbar; the toolbar row
+        # is the preset row and every pixel there belongs to the chips.
         self.queue_summary = QLabel(left)
         self.queue_summary.setObjectName("statusCounts")
-        left_layout.addWidget(self.queue_summary)
+        self.everything_pdf_button = QPushButton(left)
+        self.everything_pdf_button.setObjectName("everythingPdfButton")
+        self.everything_pdf_button.setDefault(False)
+        self.everything_pdf_button.setAutoDefault(False)
+        self.everything_pdf_button.clicked.connect(self.act_everything_pdf.trigger)
+        summary_row = QHBoxLayout()
+        summary_row.setContentsMargins(0, 0, 0, 0)
+        summary_row.addWidget(self.queue_summary, 1)
+        summary_row.addWidget(self.everything_pdf_button)
+        left_layout.addLayout(summary_row)
 
         self.options_pane = self._build_options_pane()
+        # Without the preset bar the pane's size hint is small enough for the splitter to open it
+        # at ~200 px, which clips every option label; 62/38 of Section 6.1 needs a real floor.
+        self.options_pane.setMinimumWidth(self.fontMetrics().height() * 20)
         self.splitter.addWidget(left)
         self.splitter.addWidget(self.options_pane)
         self.splitter.setStretchFactor(0, 62)
@@ -382,8 +416,11 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.splitter, 1)
 
         self.status = StatusBar(central)
+        # Section 6.1 draws "[> Donustur] [# Iptal] [Gunluk]" - Pause lives on the Convert menu.
+        # A fourth button costs ~90 px, which at the 940 px minimum width is exactly what pushed
+        # the counts label to zero and squeezed the backend badges.
         self.status.bind_actions(start=self.act_start, cancel=self.act_cancel,
-                                 pause=self.act_pause, log=self.act_log)
+                                 log=self.act_log)
         self.status.backendClicked.connect(lambda _bid: self.open_dialog("backends"))
         self.status.recurseToggled.connect(self._on_recurse_toggled)
         outer.addWidget(self.status)
@@ -418,15 +455,8 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(gap // 2, gap // 2, gap, gap // 2)
         layout.setSpacing(gap // 2)
         self.options_title = QLabel(pane)
+        self.options_title.setWordWrap(True)
         layout.addWidget(self.options_title)
-
-        preset_bar_cls = load_widget_class("offconv.gui.widgets.preset_bar", "PresetBar")
-        self.preset_bar = preset_bar_cls(pane) if preset_bar_cls else None
-        if self.preset_bar is not None:
-            layout.addWidget(self.preset_bar)
-            self._connect_optional(self.preset_bar, "presetChosen", self.apply_preset_to_queue)
-            self._connect_optional(self.preset_bar, "manageRequested",
-                                   lambda: self.open_dialog("preset_editor"))
 
         target_picker_cls = load_widget_class("offconv.gui.widgets.target_picker", "TargetPicker")
         self.target_picker = target_picker_cls(pane) if target_picker_cls else None
@@ -467,6 +497,11 @@ class MainWindow(QMainWindow):
             signal.connect(slot)
 
     def _build_toolbar(self) -> None:
+        """Section 6.1: ``[+ Dosya] [+ Klasör]  Ön ayarlar: [▾]  [★ …] [★ …]   ⚙ ◐ ?``.
+
+        The preset row belongs here, not in the options pane: the pane is ~450 px wide, which is
+        not enough for a combo, four chips and two buttons - every chip collapsed to "★ ...F".
+        """
         self.toolbar = QToolBar("main", self)
         self.toolbar.setObjectName("mainToolbar")
         self.toolbar.setMovable(False)
@@ -480,17 +515,42 @@ class MainWindow(QMainWindow):
         self.toolbar.addAction(self.act_add_files)
         self.toolbar.addAction(self.act_add_folder)
         self.toolbar.addSeparator()
-        if self.preset_bar is None:
+
+        preset_bar_cls = load_widget_class("offconv.gui.widgets.preset_bar", "PresetBar")
+        self.preset_bar = preset_bar_cls(self.toolbar) if preset_bar_cls else None
+        if self.preset_bar is not None:
+            compact = getattr(self.preset_bar, "set_compact", None)
+            if compact is not None:
+                compact(True)
+            self.preset_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self.toolbar.addWidget(self.preset_bar)
+            self._connect_optional(self.preset_bar, "presetChosen", self.apply_preset_to_queue)
+            self._connect_optional(self.preset_bar, "manageRequested",
+                                   lambda: self.open_dialog("preset_editor"))
+            self._connect_optional(self.preset_bar, "saveAsRequested",
+                                   lambda: self.open_dialog("preset_editor"))
+        else:
             self.toolbar.addAction(self.act_presets)
+            spacer = QWidget(self.toolbar)
+            spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            self.toolbar.addWidget(spacer)
+
         self.toolbar.addSeparator()
-        self.toolbar.addAction(self.act_everything_pdf)
-        spacer = QWidget(self.toolbar)
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.toolbar.addWidget(spacer)
-        self.toolbar.addAction(self.act_settings)
-        self.toolbar.addAction(self.act_theme)
-        self.toolbar.addAction(self.act_formats)
+        # Icon only, as drawn in Section 6.1: the captions cost ~140 px the preset chips need.
+        for action in (self.act_settings, self.act_theme, self.act_formats):
+            self.toolbar.addAction(action)
+            button = self.toolbar.widgetForAction(action)
+            if button is not None:
+                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.addToolBar(self.toolbar)
+        self._apply_toolbar_tooltips()
+
+    def _apply_toolbar_tooltips(self) -> None:
+        """The icon-only trailing buttons must still name themselves on hover."""
+        for action, key in ((self.act_settings, "gui.action.settings"),
+                            (self.act_theme, "gui.action.theme"),
+                            (self.act_formats, "gui.action.formats")):
+            action.setToolTip(f"{t(key)}  {action.shortcut().toString()}".strip())
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
@@ -510,7 +570,8 @@ class MainWindow(QMainWindow):
             self.menu_sort.addAction(action)
 
         self.menu_convert = bar.addMenu("")
-        for action in (self.act_start, self.act_cancel, self.act_force_stop, self.act_pause):
+        for action in (self.act_start, self.act_cancel, self.act_force_stop, self.act_pause,
+                       self.act_everything_pdf):
             self.menu_convert.addAction(action)
 
         self.menu_tools = bar.addMenu("")
@@ -1179,6 +1240,12 @@ class MainWindow(QMainWindow):
 
     # ================================================================ backends
     def _refresh_backends(self) -> None:
+        """Short captions in the bar, the full identity in the tooltip (Section 6.4).
+
+        The badge itself says "PowerPoint"; hovering it spells out "Microsoft PowerPoint 16" and
+        the executable path, or - when the probe failed - the translated reason and the install
+        hint.  ``ProbeResult.reason`` is an i18n *key*, so it has to go through ``t()``.
+        """
         badges: list[BackendBadge] = []
         for backend_id in BADGE_BACKENDS:
             try:
@@ -1186,9 +1253,16 @@ class MainWindow(QMainWindow):
                 label = self.session.backends.label(backend_id)
             except KeyError:
                 continue
-            tooltip = f"{label} {status.version}".strip() if status.available else (
-                status.reason or self.session.backends.install_hint(backend_id))
-            badges.append(BackendBadge(backend_id, label, status.available, tooltip))
+            lines = [f"{label} {status.version}".strip()]
+            if status.available:
+                if status.path:
+                    lines.append(status.path)
+            else:
+                reason = t(status.reason) if status.reason else ""
+                hint = self.session.backends.install_hint(backend_id)
+                lines.extend(line for line in (reason, hint) if line)
+            badges.append(BackendBadge(backend_id, badge_label(backend_id), status.available,
+                                       "\n".join(lines)))
         self.status.set_backends(badges)
 
     # =================================================================== view
@@ -1258,6 +1332,10 @@ class MainWindow(QMainWindow):
             getattr(self, name).setIconText(t(key))
         self.queue_title.setText(t("gui.queue.title"))
         self.queue_hint.setText(t("gui.queue.hint"))
+        self.everything_pdf_button.setText(t("gui.action.everything_pdf"))
+        self.everything_pdf_button.setToolTip(
+            f'{t("gui.action.everything_pdf")}  {self.act_everything_pdf.shortcut().toString()}')
+        self._apply_toolbar_tooltips()
         self.select_group(self._current_group)
         self.log_dock.setWindowTitle(t("gui.log.title"))
         placeholder = getattr(self, "options_placeholder", None)
@@ -1300,6 +1378,14 @@ class MainWindow(QMainWindow):
             self.restoreState(QByteArray.fromBase64(settings.window_state.encode("ascii")))
         if settings.splitter_sizes:
             self.splitter.setSizes([int(x) for x in settings.splitter_sizes])
+        else:
+            self.splitter.setSizes(self.default_splitter_sizes())
+
+    def default_splitter_sizes(self) -> list[int]:
+        """The 62/38 split of Section 6.1 for the window's current width."""
+        total = max(self.width(), MINIMUM_SIZE.width())
+        left = int(total * 0.62)
+        return [left, total - left]
 
     def _save_geometry(self) -> None:
         settings = self.session.settings

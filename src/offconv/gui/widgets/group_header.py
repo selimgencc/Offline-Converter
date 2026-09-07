@@ -21,6 +21,16 @@ from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.group_header")
 
+try:  # the forms half owns the real picker; the shell has to run without it
+    from offconv.gui.widgets.target_picker import entry_text as _entry_text
+    from offconv.gui.widgets.target_picker import short_text as _short_text
+except ImportError:  # pragma: no cover - only while the forms half is not on disk
+    def _short_text(info: Any) -> str:
+        return str(info.target).upper()
+
+    def _entry_text(info: Any) -> str:
+        return str(info.label)
+
 
 class SimpleTargetPicker(QWidget):
     """Minimal stand-in for ``TargetPicker`` (same signals and methods, no sections)."""
@@ -43,11 +53,14 @@ class SimpleTargetPicker(QWidget):
         self._combo.blockSignals(True)
         self._combo.clear()
         for info in self._targets:
-            self._combo.addItem(info.label, (info.target, info.op))
+            # Short in the closed combo, the full label in the tooltip: ``info.label`` can be
+            # "PDF - slayt, dinleyici notu veya not sayfası", which no group header can show.
+            self._combo.addItem(_short_text(info), (info.target, info.op))
             row = self._combo.count() - 1
+            tip = _entry_text(info)
             if not info.available:
-                self._combo.setItemData(row, t("gui.group.needs", backend=", ".join(info.missing_backends)),
-                                        Qt.ItemDataRole.ToolTipRole)
+                tip = f"{tip}\n" + t("gui.group.needs", backend=", ".join(info.missing_backends))
+            self._combo.setItemData(row, tip, Qt.ItemDataRole.ToolTipRole)
         if current is not None:
             index = self._combo.findData(current)
             if index < 0:
@@ -55,6 +68,11 @@ class SimpleTargetPicker(QWidget):
                 index = self._combo.count() - 1
             self._combo.setCurrentIndex(index)
         self._combo.blockSignals(False)
+        self._sync_tooltip()
+
+    def _sync_tooltip(self) -> None:
+        tip = self._combo.itemData(self._combo.currentIndex(), Qt.ItemDataRole.ToolTipRole)
+        self._combo.setToolTip(str(tip) if tip else self._combo.currentText())
 
     @staticmethod
     def _fallback_label(current: tuple[str, str | None]) -> str:
@@ -67,6 +85,7 @@ class SimpleTargetPicker(QWidget):
         return (str(data[0]), data[1]) if data else None
 
     def _on_index_changed(self, _index: int) -> None:
+        self._sync_tooltip()
         data = self._combo.currentData()
         if data:
             self.targetChanged.emit(str(data[0]), data[1])

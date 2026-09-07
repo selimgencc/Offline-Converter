@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Offline Converter</title>
+
+  <!-- Flat fills only: MuPDF's SVG renderer (used by packaging/make_icon.py)
+       does not honour <linearGradient>, and the icon must look identical
+       whether it is rasterised by MuPDF, by a browser or by Explorer. -->
+
+  <!-- Rounded tile -->
+  <rect x="8" y="8" width="240" height="240" rx="54" ry="54" fill="#4338CA"/>
+  <rect x="8" y="8" width="240" height="120" rx="54" ry="54" fill="#4F46E5"/>
+  <rect x="8" y="74" width="240" height="54" fill="#4F46E5"/>
+
+  <!-- Target sheet (right, dimmed) -->
+  <path d="M140 52 h44 l24 24 v128 h-68 z" fill="#FFFFFF" fill-opacity="0.42"/>
+  <path d="M184 52 l24 24 h-24 z" fill="#FFFFFF" fill-opacity="0.70"/>
+
+  <!-- Source sheet (left, solid) -->
+  <path d="M48 52 h44 l24 24 v128 h-68 z" fill="#FFFFFF"/>
+  <path d="M92 52 l24 24 h-24 z" fill="#C7D2FE"/>
+  <rect x="62" y="96" width="40" height="9" rx="4" fill="#A5B4FC"/>
+  <rect x="62" y="118" width="40" height="9" rx="4" fill="#A5B4FC"/>
+
+  <!-- Conversion arrow: amber, dominates at 16 px -->
+  <path d="M74 142 h74 v-30 l52 46 -52 46 v-30 h-74 z"
+        fill="#F59E0B" stroke="#1E1B4B" stroke-width="8" stroke-linejoin="round"/>
+</svg>

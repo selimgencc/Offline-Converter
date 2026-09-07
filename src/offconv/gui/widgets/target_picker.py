@@ -12,12 +12,12 @@ from collections.abc import Iterable, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QBrush, QPalette, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QComboBox, QCompleter, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QCompleter, QHBoxLayout, QStyle, QWidget
 
 from offconv.core import formats as F
 from offconv.core.formats import CATEGORY_ORDER
 from offconv.core.routes import TargetInfo
-from offconv.i18n import t
+from offconv.i18n import has_key, t
 
 log = logging.getLogger("offconv.gui.target_picker")
 
@@ -60,9 +60,26 @@ def entry_texts(targets: Sequence[TargetInfo]) -> list[str]:
             for text, info in zip(texts, targets, strict=True)]
 
 
+def short_text(info: TargetInfo) -> str:
+    """The *closed* combo caption: ``"PDF"``, ``"MP4 · yeniden paketle (hızlı)"``.
+
+    :func:`entry_text` falls back to the capability's own label, and those describe the whole
+    conversion ("PDF - slayt, dinleyici notu veya not sayfası", 43 characters).  A group header
+    combo is ~250 px wide, so that label is guaranteed to be cut off mid-word; the description
+    belongs in the dropdown row and in the tooltip, and the closed combo shows the format only
+    (plus the operation, which is what actually distinguishes two rows of the same format).
+    """
+    tag = info.target.upper()
+    if not info.op:
+        return tag
+    key = f"op.{info.op}"
+    return f"{tag} · {t(key) if has_key(key) or has_key(key, 'en') else info.op}"
+
+
 def target_tooltip(info: TargetInfo) -> str:
-    """Route, fidelity and (when it applies) the reason the target cannot be used."""
-    lines = [t("forms.picker.route", route=info.route.describe()),
+    """Full name, route, fidelity and (when it applies) why the target cannot be used."""
+    lines = [entry_text(info),
+             t("forms.picker.route", route=info.route.describe()),
              t("forms.picker.fidelity", fidelity=t(info.fidelity.label_key))]
     reason = unavailable_reason(info)
     if reason:
@@ -90,8 +107,11 @@ class TargetPicker(QWidget):
         self._combo.setEditable(True)
         self._combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self._combo.setModel(QStandardItemModel(self._combo))
-        self._combo.setMinimumContentsLength(18)
-        self._combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContentsOnFirstShow)
+        # The closed combo only ever shows ``short_text`` ("PDF"), so it must not size itself to
+        # the longest row - that is what stretched the group header combo to 265 px and clipped it.
+        self._combo.setMinimumContentsLength(14)
+        self._combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         completer = QCompleter(self._combo.model(), self._combo)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
@@ -174,6 +194,18 @@ class TargetPicker(QWidget):
                     self._add_entry(index, greyed=True)
         finally:
             self._combo.blockSignals(False)
+        self._widen_popup()
+
+    def _widen_popup(self) -> None:
+        """The dropdown carries the long descriptions, so it must not inherit the combo's width."""
+        view = self._combo.view()
+        if view is None or not self._texts:
+            return
+        metrics = view.fontMetrics()
+        widest = max(metrics.horizontalAdvance(text) for text in self._texts)
+        frame = 2 * view.frameWidth() + self._combo.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollBarExtent)
+        view.setMinimumWidth(min(widest + frame + 12, 640))
 
     def _add_header(self, text: str, *, sub: bool = False) -> None:
         model: QStandardItemModel = self._combo.model()
@@ -213,14 +245,19 @@ class TargetPicker(QWidget):
         """Select *key* without emitting ``targetChanged`` (unless *notify*)."""
         row = self._row_of(key) if key is not None else -1
         self._current = key if row >= 0 else None
+        info = self.current_info()
         self._combo.blockSignals(True)
         try:
             self._combo.setCurrentIndex(row)
             edit = self._combo.lineEdit()
             if edit is not None:
-                edit.setText(self._combo.itemText(row) if row >= 0 else "")
+                # The closed combo shows the short caption; the row keeps the long one.
+                edit.setText(short_text(info) if info is not None else "")
+                edit.setCursorPosition(0)
         finally:
             self._combo.blockSignals(False)
+        self._combo.setToolTip(target_tooltip(info) if info is not None
+                               else t("forms.picker.search"))
         if notify and self._current is not None:
             self.targetChanged.emit(self._current[0], self._current[1])
 

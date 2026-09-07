@@ -28,6 +28,8 @@ tests/fixtures/generated/
 
 # ---- Packaging outputs (PyInstaller, zips, generated metadata) ----
 packaging/version_info.txt
+packaging/version_info_cli.txt
+packaging/app.ico
 *.spec.bak
 *.zip
 *.7z
