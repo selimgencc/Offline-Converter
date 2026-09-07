@@ -361,7 +361,8 @@ Format ids are the vocabulary used by capabilities, presets, CLI `--to`, setting
 @dataclass(frozen=True)
 class Detection:
     format_id: str | None
-    confidence: float           # 1.0 magic/container, 0.6 extension only, 0.0 unknown
+    confidence: float           # 1.0 magic/container, 0.6 extension only,
+                                # 0.5 decoded as text with no (or a non-textual) extension, 0.0 unknown
     extension_format: str | None
     mismatch: bool              # extension says X, content says Y
 
@@ -780,7 +781,16 @@ class ConversionError(Exception):
     detail: str = ""        # technical: HRESULT, stderr tail, traceback
     retryable: bool = False
     kind: str = "generic"   # generic | backend_missing | timeout | cancelled | input | output | verify
+    code: str = "generic"   # stable name of the exact mapped case (see errors.CODES)
+    extra: dict[str, Any] = field(default_factory=dict)   # e.g. {"encoder": "libsvtav1"}
 ```
+
+`kind` is the coarse bucket the ENGINE branches on (retry / cancel handling); `code` names the exact
+case and is what converters, GUI chips, history rows and the `--json` stream match on. `errors.CODES`
+lists every valid code and a test asserts that the set produced by the error factories, `HRESULT_MAP`
+and `STDERR_PATTERNS` equals it exactly, so a new mapped case must be registered there.
+`errors.com_hresult(exc)` extracts the HRESULT from a comtypes or pywin32 COM error by shape, so no
+module outside `backends/office.py` needs to import comtypes.
 
 Message map (`errors.map_exception(exc, backend) -> ConversionError`), i18n keys in `err.*`:
 
