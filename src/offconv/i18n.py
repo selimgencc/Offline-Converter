@@ -43,18 +43,33 @@ def catalog_dir() -> Path:
     return _catalog_dir
 
 
-@lru_cache(maxsize=8)
-def catalog(lang: str) -> dict[str, str]:
-    """Load (and cache) the catalog for *lang*; an unknown language yields an empty dict."""
-    path = _catalog_dir / f"{lang}.json"
-    if not path.is_file():
-        return {}
+def _read_catalog_file(path: Path) -> dict[str, str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         log.exception("cannot load i18n catalog %s", path)
         return {}
+    if not isinstance(data, dict):
+        log.error("i18n catalog %s is not a JSON object", path)
+        return {}
     return {str(k): str(v) for k, v in data.items()}
+
+
+@lru_cache(maxsize=8)
+def catalog(lang: str) -> dict[str, str]:
+    """Load (and cache) the catalog for *lang*; an unknown language yields an empty dict.
+
+    The base catalog is ``<lang>.json``.  Converter groups ship their own strings as fragments
+    named ``<lang>.<group>.json`` in the same folder; they are merged in sorted order and the
+    base catalog always wins, so a fragment can never silently override a core string.
+    """
+    merged: dict[str, str] = {}
+    for path in sorted(_catalog_dir.glob(f"{lang}.*.json")):
+        merged.update(_read_catalog_file(path))
+    base = _catalog_dir / f"{lang}.json"
+    if base.is_file():
+        merged.update(_read_catalog_file(base))
+    return merged
 
 
 def available_languages() -> tuple[str, ...]:
