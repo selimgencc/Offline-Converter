@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "presets": [
+    {
+      "id": "lecture-pdf",
+      "name": {"tr": "Ders slaytları → PDF", "en": "Lecture slides → PDF"},
+      "icon": "presentation",
+      "categories": ["presentation"],
+      "target": "pdf", "op": null,
+      "options": {"office_powerpoint": {"layout": "slides", "intent": "print", "hidden_slides": false}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": true, "hotkey": 1
+    },
+    {
+      "id": "handout-6",
+      "name": {"tr": "Özet 6 slayt/sayfa → PDF", "en": "Handout 6 slides/page → PDF"},
+      "icon": "presentation",
+      "categories": ["presentation"],
+      "target": "pdf", "op": null,
+      "options": {"office_powerpoint": {"layout": "handouts", "handout_slides": 6, "frame_slides": true, "handout_order": "horizontal", "intent": "print"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": true, "hotkey": 2
+    },
+    {
+      "id": "notes-pdf",
+      "name": {"tr": "Not sayfaları → PDF", "en": "Notes pages → PDF"},
+      "icon": "presentation",
+      "categories": ["presentation"],
+      "target": "pdf", "op": null,
+      "options": {"office_powerpoint": {"layout": "notes", "intent": "print"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": 3
+    },
+    {
+      "id": "avi-mp4",
+      "name": {"tr": "AVI → MP4", "en": "AVI → MP4"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": null,
+      "options": {"media_video": {"codec": "h264", "mode": "crf", "crf": 23, "audio_codec": "aac", "audio_bitrate_kbps": 160, "resolution": "keep", "faststart": true}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": true, "hotkey": 4
+    },
+    {
+      "id": "heic-jpg",
+      "name": {"tr": "HEIC/AVIF → JPG", "en": "HEIC/AVIF → JPG"},
+      "icon": "image",
+      "categories": ["image"],
+      "target": "jpg", "op": null,
+      "options": {"images": {"quality": 90, "keep_metadata": true, "auto_orient": true}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": true, "hotkey": 5
+    },
+    {
+      "id": "word-pdf",
+      "name": {"tr": "Word → PDF", "en": "Word → PDF"},
+      "icon": "document",
+      "categories": ["document"],
+      "target": "pdf", "op": null,
+      "options": {"office_word": {"bookmarks": "headings", "optimize": "print"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": 6
+    },
+    {
+      "id": "excel-pdf",
+      "name": {"tr": "Excel → PDF", "en": "Excel → PDF"},
+      "icon": "spreadsheet",
+      "categories": ["spreadsheet"],
+      "target": "pdf", "op": null,
+      "options": {"office_excel": {"fit_to_width": true, "orientation": "landscape", "sheets": "all"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": 7
+    },
+    {
+      "id": "pdf-email",
+      "name": {"tr": "PDF'i küçült (e-posta)", "en": "Shrink PDF (e-mail)"},
+      "icon": "pdf",
+      "categories": ["pdf"],
+      "target": "pdf", "op": "compress",
+      "options": {"pdf_ops": {"level": "email"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": 8
+    },
+    {
+      "id": "images-one-pdf",
+      "name": {"tr": "Görseller → tek PDF", "en": "Images → one PDF"},
+      "icon": "image",
+      "categories": ["image"],
+      "target": "pdf", "op": null,
+      "options": {"pdf_from": {"page_size": "a4", "fit": "contain", "order": "name"}},
+      "output": null,
+      "combine": true,
+      "builtin": true, "pinned": false, "hotkey": 9
+    },
+    {
+      "id": "pdf-png-200",
+      "name": {"tr": "PDF → PNG 200 DPI", "en": "PDF → PNG 200 DPI"},
+      "icon": "pdf",
+      "categories": ["pdf"],
+      "target": "png", "op": null,
+      "options": {"pdf_render": {"dpi": 200}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "web-image",
+      "name": {"tr": "Web görseli", "en": "Web image"},
+      "icon": "image",
+      "categories": ["image"],
+      "target": "webp", "op": null,
+      "options": {"images": {"quality": 80, "resize_mode": "long_edge", "width": 1920, "keep_metadata": false}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "whatsapp-video",
+      "name": {"tr": "WhatsApp video", "en": "WhatsApp video"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": null,
+      "options": {"media_video": {"codec": "h264", "mode": "crf", "crf": 28, "resolution": "720", "audio_codec": "aac", "audio_bitrate_kbps": 96, "faststart": true}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "telegram-video",
+      "name": {"tr": "Telegram video", "en": "Telegram video"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": null,
+      "options": {"media_video": {"codec": "h264", "mode": "crf", "crf": 24, "resolution": "1080", "audio_codec": "aac", "audio_bitrate_kbps": 128, "faststart": true}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "web-video",
+      "name": {"tr": "Web video", "en": "Web video"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": null,
+      "options": {"media_video": {"codec": "h264", "mode": "crf", "crf": 23, "resolution": "1080", "audio_codec": "aac", "audio_bitrate_kbps": 128, "faststart": true}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "archive-video",
+      "name": {"tr": "Arşiv (H.265)", "en": "Archive (H.265)"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": null,
+      "options": {"media_video": {"codec": "h265", "mode": "crf", "crf": 18, "resolution": "keep", "audio_codec": "copy"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "remux-mp4",
+      "name": {"tr": "MKV → MP4 (yeniden kodlamadan)", "en": "MKV → MP4 (no re-encode)"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "mp4", "op": "remux",
+      "options": {"media_video": {}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "gif-from-video",
+      "name": {"tr": "Videodan GIF", "en": "GIF from video"},
+      "icon": "video",
+      "categories": ["video"],
+      "target": "gif", "op": null,
+      "options": {"media_video": {"width": 480, "fps": 12}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "extract-mp3",
+      "name": {"tr": "Ses çıkar → MP3 192k", "en": "Extract audio → MP3 192k"},
+      "icon": "audio",
+      "categories": ["video"],
+      "target": "mp3", "op": "extract",
+      "options": {"media_video": {"audio_bitrate_kbps": 192}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "voice-memo",
+      "name": {"tr": "Sesli not → MP3 64k mono", "en": "Voice memo → MP3 64k mono"},
+      "icon": "audio",
+      "categories": ["audio"],
+      "target": "mp3", "op": null,
+      "options": {"media_audio": {"bitrate_kbps": 64, "channels": "mono"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "csv-xlsx",
+      "name": {"tr": "CSV → XLSX", "en": "CSV → XLSX"},
+      "icon": "data",
+      "categories": ["data"],
+      "target": "xlsx", "op": null,
+      "options": {"data_tabular": {}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "json-yaml",
+      "name": {"tr": "JSON → YAML", "en": "JSON → YAML"},
+      "icon": "data",
+      "categories": ["data"],
+      "target": "yaml", "op": null,
+      "options": {"data_tree": {}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "md-pdf",
+      "name": {"tr": "Markdown → PDF (github teması)", "en": "Markdown → PDF (github theme)"},
+      "icon": "document",
+      "categories": ["document"],
+      "target": "pdf", "op": null,
+      "options": {"pdf_from": {"css_theme": "github"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "zip-it",
+      "name": {"tr": "ZIP'le", "en": "Zip it"},
+      "icon": "archive",
+      "categories": [],
+      "target": "zip", "op": null,
+      "options": {"archives": {"level": 6}},
+      "output": null,
+      "combine": true,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "extract-here",
+      "name": {"tr": "Buraya çıkar", "en": "Extract here"},
+      "icon": "archive",
+      "categories": ["archive"],
+      "target": "folder", "op": "extract",
+      "options": {"archives": {"extract_to": "here"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "epub-pdf",
+      "name": {"tr": "EPUB → PDF (A5)", "en": "EPUB → PDF (A5)"},
+      "icon": "ebook",
+      "categories": ["ebook"],
+      "target": "pdf", "op": null,
+      "options": {"pdf_from": {"page_size": "a5"}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    },
+    {
+      "id": "srt-vtt",
+      "name": {"tr": "SRT → VTT", "en": "SRT → VTT"},
+      "icon": "subtitle",
+      "categories": ["subtitle"],
+      "target": "vtt", "op": null,
+      "options": {"media_subtitles": {}},
+      "output": null,
+      "combine": false,
+      "builtin": true, "pinned": false, "hotkey": null
+    }
+  ]
+}

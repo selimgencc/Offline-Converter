@@ -1,0 +1,119 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "offline-converter"
+version = "2.0.0"
+description = "Offline desktop file converter for Windows"
+requires-python = ">=3.11"
+license = {text = "AGPL-3.0-only"}
+dependencies = [
+  "PySide6-Essentials==6.11.2",
+  "pymupdf==1.28.2",
+  "pillow==12.3.0",
+  "pillow-heif==1.7.0",
+  "comtypes==1.4.16",
+  "pywin32==312",
+  "psutil==7.2.2",
+  "python-docx==1.2.0",
+  "python-pptx==1.0.2",
+  "openpyxl==3.1.5",
+  "xlrd==2.0.2",
+  "mammoth==1.12.1",
+  "striprtf==0.0.33",
+  "markdown-it-py==4.2.0",
+  "markdownify==1.2.3",
+  "Pygments==2.21.0",
+  "PyYAML==6.0.3",
+  "tomli-w==1.2.0",
+  "xmltodict==1.0.4",
+  "charset-normalizer==3.5.1",
+  "py7zr==1.1.3",
+  "fonttools==4.64.0",
+  "brotli==1.2.0",
+  "pysubs2==1.8.1",
+]
+
+[project.optional-dependencies]
+pdf2docx = ["pdf2docx==0.5.13"]
+pdfmd = ["pymupdf4llm==1.28.2"]
+jxl = ["pillow-jxl-plugin==1.3.8"]
+dev = ["pytest==9.1.1", "pytest-qt==4.5.0", "pytest-timeout>=2.3,<3", "ruff>=0.12"]
+build = ["pyinstaller==6.22.2", "pyinstaller-hooks-contrib==2026.7"]
+
+[project.scripts]
+offconv = "offconv.cli.main:main"
+
+[project.gui-scripts]
+offconv-gui = "offconv.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+offconv = ["resources/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 120
+markers = [
+  "office: needs Microsoft Office COM (skipped when absent or OFFCONV_TEST_OFFICE!=1)",
+  "ffmpeg: needs ffmpeg/ffprobe (skipped when absent)",
+  "bsdtar: needs C:/Windows/System32/tar.exe",
+  "gui: pytest-qt offscreen tests",
+  "slow: > 10 s",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["legacy"]     # the v1 app, kept read-only for reference
+
+[tool.ruff.lint]
+# Explicit and deterministic: never inherit ruff's ambient default set.
+select = [
+  "E", "W",      # pycodestyle
+  "F",           # pyflakes
+  "I",           # import order
+  "UP",          # pyupgrade (>= 3.11)
+  "B",           # bugbear: mutable defaults, loop-variable capture, except-shadowing
+  "C4",          # comprehensions
+  "SIM",         # simplifications
+  "RET",         # return-path consistency
+  "PTH",         # pathlib over os.path (a Windows long-path project rule)
+  "DTZ",         # naive datetimes
+  "RUF",         # ruff's own (incl. RUF100 unused-noqa: keeps the noqa list honest)
+  "PLE", "PLW",  # pylint errors and warnings
+  "TRY",         # exception hygiene
+  "PIE", "FURB", # small correctness/clarity wins
+]
+# Deliberately NOT selected: BLE (blind-except) and S (bandit).  This is a defensive desktop app:
+# probe, cleanup and COM paths must catch `Exception` and keep going, and a blanket ban would only
+# breed 30+ noqa comments.  Blind excepts are reviewed by hand instead, and every one of them must
+# log.  Bandit's subprocess/exec rules fight the very job of this app (ffmpeg, tar, COM).
+ignore = [
+  "RUF001", "RUF002", "RUF003",  # Turkish UI strings/comments use "ambiguous" characters by nature
+  "TRY003",   # user-facing text comes from i18n via errors.py; short guard messages stay inline
+  "TRY004",   # validators raise ValueError for every invalid value; callers catch ValueError only
+  "TRY300",   # `return` at the end of a `try` block is intentional in probe helpers
+  "TRY301",   # linear commit/validate paths read better than an extracted raise helper
+  "SIM105",   # an explicit `try/except: pass` with a comment says *why* the failure is ignored
+  "UP042",    # DESIGN mandates `class X(str, Enum)`; StrEnum changes str() and the settings JSON
+  "PLW0603",  # module-level singletons (language, log handles, cached dirs) are set via `global`
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The only over-long lines are inside fixture *content* literals (the sample HTML page).  The 51
+# generated samples are hash-pinned in tests/fixtures/generated/manifest.json and must stay
+# byte-identical, so those lines cannot be rewrapped and a `noqa` cannot live inside a string.
+"tests/fixtures/make_fixtures.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["offconv"]
+
+[tool.ruff.lint.pycodestyle]
+# 110 is the style target (line-length above); 120 is the hard error, so a rewrap is never forced
+# on a line that is already readable.
+max-line-length = 120

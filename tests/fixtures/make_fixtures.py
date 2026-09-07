@@ -38,10 +38,10 @@ import sys
 import tarfile
 import time
 import zipfile
-from datetime import datetime, timezone
-from functools import lru_cache
+from collections.abc import Callable
+from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
-from typing import Callable
 
 log = logging.getLogger("offconv.fixtures")
 
@@ -51,7 +51,7 @@ MANIFEST_NAME = "manifest.json"
 
 # A fixed timestamp used wherever a container format records one, so that
 # re-generating yields byte-identical files where the underlying library allows.
-FIXED_DT = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+FIXED_DT = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 FIXED_ZIP_DT = (2024, 1, 1, 12, 0, 0)
 FIXED_EPOCH = int(FIXED_DT.timestamp())
 
@@ -126,7 +126,7 @@ def _ms(ms: int, sep: str) -> str:
 # Image helpers
 # --------------------------------------------------------------------------- #
 
-@lru_cache(maxsize=None)
+@cache
 def make_pattern(width: int = 320, height: int = 200, label: str = "offconv", alpha_corner: bool = False):
     """Colourful deterministic test pattern with a bit of text.  Cached."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -353,7 +353,7 @@ def gen_xml(path: Path) -> None:
     root = ET.Element("catalog", {"name": "offconv fixture", "lang": "tr"})
     for row in CSV_ROWS[1:]:
         rec = ET.SubElement(root, "record", {"id": row[0]})
-        for key, val in zip(CSV_ROWS[0][1:], row[1:]):
+        for key, val in zip(CSV_ROWS[0][1:], row[1:], strict=True):
             ET.SubElement(rec, key).text = val
     note = ET.SubElement(root, "note")
     note.text = f"Türkçe karakterler: {TURKISH}"
@@ -723,7 +723,8 @@ def _ffmpeg(target: Path, *args: str, timeout: float = 120) -> None:
         raise RuntimeError("ffmpeg not found on PATH")
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *args,
            "-fflags", "+bitexact", "-flags", "+bitexact", "-map_metadata", "-1", str(target)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({proc.returncode}): {proc.stderr.strip()[-500:]}")
 
@@ -886,16 +887,16 @@ def gen_7z(path: Path) -> None:
 
 @fixture("sample.tar.gz")
 def gen_targz(path: Path) -> None:
-    with open(path, "wb") as fh:
-        with gzip.GzipFile(filename="sample.tar", mode="wb", fileobj=fh, mtime=FIXED_EPOCH) as gz:
-            with tarfile.open(fileobj=gz, mode="w") as tar:
-                for name, data in _archive_members():
-                    ti = tarfile.TarInfo(name)
-                    ti.size = len(data)
-                    ti.mtime = FIXED_EPOCH
-                    ti.mode = 0o644
-                    ti.uname = ti.gname = "offconv"
-                    tar.addfile(ti, io.BytesIO(data))
+    with path.open("wb") as fh, \
+            gzip.GzipFile(filename="sample.tar", mode="wb", fileobj=fh, mtime=FIXED_EPOCH) as gz, \
+            tarfile.open(fileobj=gz, mode="w") as tar:
+        for name, data in _archive_members():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            ti.mtime = FIXED_EPOCH
+            ti.mode = 0o644
+            ti.uname = ti.gname = "offconv"
+            tar.addfile(ti, io.BytesIO(data))
 
 
 # --------------------------------------------------------------------------- #
@@ -909,10 +910,18 @@ def _build_ttf():
 
     def box(x0, y0, x1, y1, hole=None):
         pen = TTGlyphPen(None)
-        pen.moveTo((x0, y0)); pen.lineTo((x1, y0)); pen.lineTo((x1, y1)); pen.lineTo((x0, y1)); pen.closePath()
+        pen.moveTo((x0, y0))
+        pen.lineTo((x1, y0))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x0, y1))
+        pen.closePath()
         if hole:
             hx0, hy0, hx1, hy1 = hole
-            pen.moveTo((hx0, hy0)); pen.lineTo((hx0, hy1)); pen.lineTo((hx1, hy1)); pen.lineTo((hx1, hy0)); pen.closePath()
+            pen.moveTo((hx0, hy0))
+            pen.lineTo((hx0, hy1))
+            pen.lineTo((hx1, hy1))
+            pen.lineTo((hx1, hy0))
+            pen.closePath()
         return pen.glyph()
 
     def empty():
@@ -959,7 +968,7 @@ def gen_woff2(path: Path) -> None:
 
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh:
+    with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 16), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -1003,7 +1012,7 @@ def generate(out_dir: Path | str | None = None, force: bool = False) -> dict[str
             fn(target)
             if not target.is_file() or target.stat().st_size == 0:
                 raise RuntimeError("generator produced no output")
-        except Exception as exc:  # noqa: BLE001 -- isolation is the point
+        except Exception as exc:   # every generator is isolated: one failure must not stop the rest
             failed[name] = f"{type(exc).__name__}: {exc}"
             log.warning("fixture %s could not be generated: %s", name, failed[name])
             try:
