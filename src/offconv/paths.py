@@ -4,7 +4,10 @@ Layout (Section 4.8 of the design):
 
 * config (settings.json, presets/*.json, history.db, integration.json):
   ``%APPDATA%\\OfflineConverter\\``
-* logs, cache, temp: ``%LOCALAPPDATA%\\OfflineConverter\\{logs,cache,tmp}\\``
+* logs, cache: ``%LOCALAPPDATA%\\OfflineConverter\\{logs,cache}\\``
+* temp: ``%LOCALAPPDATA%\\OfflineConverter\\tmp\\``, but ``%TEMP%\\OfflineConverter\\tmp\\``
+  under the Store interpreter, whose AppData writes other processes cannot see
+  (see :func:`temp_dir`)
 * portable mode: everything under ``<exe dir>\\data\\{config,logs,cache,tmp}``
   when ``portable.txt`` sits next to the executable (frozen) or next to
   ``pyproject.toml`` while ``OFFCONV_PORTABLE=1``.
@@ -19,6 +22,7 @@ import random
 import shutil
 import string
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -134,8 +138,32 @@ def cache_dir() -> Path:
 
 
 def temp_dir() -> Path:
-    """Parent of the per-session temp directories."""
+    """Parent of the per-session temp directories.
+
+    Scratch files here are handed to *other* processes - most importantly the Office COM servers,
+    which the COM service starts outside our process tree.  Under the Microsoft Store interpreter
+    every write below ``%APPDATA%`` / ``%LOCALAPPDATA%\\<app>`` is redirected into the package's
+    private ``LocalCache``, so Office looks at the real path, finds nothing and fails with
+    "Sorry, we couldn't find ...".  ``%TEMP%`` is *not* redirected (verified), so the session
+    scratch moves there whenever the interpreter is redirected.  An explicit override and portable
+    mode always win, and the frozen application is never redirected.
+    """
+    if _override_root is not None or is_portable():
+        return _local_dir("tmp")
+    if writes_are_redirected():
+        return Path(tempfile.gettempdir()) / APP_DIR_NAME / "tmp"
     return _local_dir("tmp")
+
+
+def writes_are_redirected() -> bool:
+    """True when this interpreter's ``%APPDATA%``/``%LOCALAPPDATA%`` writes are virtualized.
+
+    That is the case for the Microsoft Store Python (and venvs built from it) unless the
+    application is frozen, which is when the redirection stops applying.
+    """
+    if getattr(sys, "frozen", False):
+        return False
+    return is_store_python()
 
 
 def settings_file() -> Path:

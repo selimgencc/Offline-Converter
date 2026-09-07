@@ -691,13 +691,15 @@ Directories (`paths.py`):
 | Purpose | Path |
 |---|---|
 | config (settings.json, presets/*.json, history.db, integration.json) | `%APPDATA%\OfflineConverter\` |
-| logs, cache (probe cache, comtypes gen), temp | `%LOCALAPPDATA%\OfflineConverter\{logs,cache,tmp}\` |
+| logs, cache (probe cache, comtypes gen) | `%LOCALAPPDATA%\OfflineConverter\{logs,cache}\` |
+| temp (session scratch) | `%LOCALAPPDATA%\OfflineConverter	mp\`, but `%TEMP%\OfflineConverter	mp\` whenever `paths.writes_are_redirected()` - see below |
 | portable mode | if `portable.txt` exists next to the executable (frozen) or next to `pyproject.toml` when `OFFCONV_PORTABLE=1`: everything under `<exe dir>\data\{config,logs,cache,tmp}` |
 | session temp | `<tmp>\session-<pid>-<rand>\`; deleted on shutdown; stale sessions swept at startup |
 
 Store-Python redirection (verified on this machine, also through the repo `.venv`): file writes to `%APPDATA%` / `%LOCALAPPDATA%` from the Store interpreter are virtualized into `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.11_...\LocalCache\{Roaming,Local}`; registry writes under HKCU are NOT virtualized (verified with `reg.exe`). Consequences and handling:
 
 - `paths.is_store_python()` = `WindowsApps` in `sys.executable` or in the venv's `pyvenv.cfg` `home`.
+- **The session temp folder MUST NOT be redirected.** Verified on this machine: a file written by the Store interpreter to `%LOCALAPPDATA%\OfflineConverter\...` or `%APPDATA%\OfflineConverter\...` is invisible to every other process (it lands in `...\Packages\PythonSoftwareFoundation.Python.3.11_...\LocalCache\{Local,Roaming}\`), while `%TEMP%` and `%USERPROFILE%\Desktop` are not redirected. ffmpeg and bsdtar are our own children and inherit the virtualised view, but the Office COM servers are started by the COM service outside our process tree: handing them a scratch path under the app's AppData folder makes every export fail with *"Sorry, we couldn't find ..."*. `paths.temp_dir()` therefore returns `%TEMP%\OfflineConverter	mp` when `writes_are_redirected()` (Store interpreter and not frozen); an explicit override root and portable mode still win, and logs/cache stay put because only this process reads them.
 - Source runs under Store Python keep working (their settings simply live in the LocalCache copy and are separate from the frozen exe's).
 - `Settings > Integration` and `offconv shell install` from a Store-Python process: registry-based items (context menu, App Paths) and the Desktop shortcut work normally (verified: HKCU and `%USERPROFILE%\Desktop` are not virtualized); Start Menu and Send To shortcuts (under `%APPDATA%`) are refused with: "Run the packaged OfflineConverter.exe (or a python.org interpreter) to install these shortcuts" (i18n key `integration.store_python_notice`). `offconv doctor` prints the same notice.
 
