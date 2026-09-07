@@ -28,7 +28,8 @@ CODES = (
     "backend_missing", "timeout", "cancelled", "verify_failed",
     "input_missing", "unknown_format", "no_route",
     "output_exists", "output_locked", "disk_full",
-    "pdf_encrypted", "office_password", "out_of_memory", "generic",
+    "pdf_encrypted", "office_password", "archive_password", "out_of_memory", "generic",
+    "bad_page_range", "sheet_not_found", "remux_incompatible", "no_such_stream",
     "com_rpc_failed", "com_closed", "com_busy", "ppt_invalid_request", "excel_save_failed", "com_generic",
     "ffmpeg_invalid_media", "ffmpeg_missing_encoder", "ffmpeg_hw_unavailable", "process_failed",
 )
@@ -179,6 +180,44 @@ def encrypted_pdf(detail: str = "") -> ConversionError:
 def office_password(detail: str = "") -> ConversionError:
     return ConversionError(t("err.office_password"), hint=t("err.office_password_hint"), kind="input",
                            code="office_password", detail=detail)
+
+
+def archive_password(detail: str = "", message: str = "", hint: str = "") -> ConversionError:
+    """The archive is encrypted and the supplied password is missing or wrong."""
+    return ConversionError(message or t("err.archive_password"), hint=hint or t("err.archive_password_hint"),
+                           kind="input", code="archive_password", detail=detail,
+                           extra={"option": "password"})
+
+
+def bad_page_range(spec: Any = "", detail: str = "", message: str = "", hint: str = "",
+                   option: str = "pages") -> ConversionError:
+    """An invalid user-supplied page / slide / frame range (the GUI highlights *option*)."""
+    return ConversionError(message or t("err.bad_page_range", pages=str(spec)),
+                           hint=hint or t("err.bad_page_range_hint"), kind="input",
+                           code="bad_page_range", detail=detail,
+                           extra={"option": option, "value": str(spec)})
+
+
+def sheet_not_found(sheet: Any = "", detail: str = "", message: str = "", hint: str = "") -> ConversionError:
+    """The workbook has no sheet (or table) with the requested name."""
+    return ConversionError(message or t("err.sheet_not_found", sheet=str(sheet)),
+                           hint=hint or t("err.sheet_not_found_hint"), kind="input",
+                           code="sheet_not_found", detail=detail,
+                           extra={"option": "sheet", "value": str(sheet)})
+
+
+def remux_incompatible(detail: str = "", message: str = "", hint: str = "") -> ConversionError:
+    """A stream copy was refused: the target container cannot carry these codecs."""
+    return ConversionError(message or t("err.remux_incompatible"),
+                           hint=hint or t("err.remux_incompatible_hint"), kind="input",
+                           code="remux_incompatible", detail=detail, extra={"option": "codec"})
+
+
+def no_such_stream(detail: str = "", message: str = "", hint: str = "") -> ConversionError:
+    """The requested subtitle / audio / video stream does not exist in the input."""
+    return ConversionError(message or t("err.no_such_stream"), hint=hint or t("err.no_such_stream_hint"),
+                           kind="input", code="no_such_stream", detail=detail,
+                           extra={"option": "stream"})
 
 
 def generic(detail: str = "", message: str | None = None) -> ConversionError:

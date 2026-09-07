@@ -1,6 +1,8 @@
 """Pillow backend tests: opener registration, EXIF transpose and the per-target save kwargs."""
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from offconv.backends import pillow as P
@@ -173,6 +175,58 @@ def test_save_round_trip(source_image, tmp_path, target) -> None:
 def test_save_image_reports_a_bad_target(source_image, tmp_path) -> None:
     with pytest.raises(errors.ConversionError):
         P.save_image(source_image, tmp_path / "x.xbm", "xbm")
+
+
+def test_a_jpeg_exif_block_never_escapes_the_tiff_writer(fixture, tmp_path) -> None:
+    """libtiff refuses the ExifIFD pointer of a JPEG and Pillow raises ``RuntimeError``.
+
+    The failure must reach the caller as a mapped :class:`ConversionError` (the converters retry
+    without metadata on one), never as a raw traceback.
+    """
+    image = P.load_image(fixture("sample.jpg"))
+    assert image.info.get("exif"), "the fixture must carry an EXIF block"
+    assert "exif" in P.save_kwargs("tiff", {"keep_metadata": True}, image)
+    # Wiring ``tiff_exif`` into ``metadata_kwargs`` would make this save succeed; update this test
+    # together with that change (see the images converter's retry-without-metadata path).
+    with pytest.raises(errors.ConversionError) as caught:
+        P.save_image(image, tmp_path / "meta.tiff", "tiff", {"keep_metadata": True})
+    err = caught.value
+    assert err.kind in errors.KINDS and err.code in errors.CODES
+    assert err.message and "RuntimeError" in err.detail
+
+
+def test_tiff_exif_drops_the_sub_ifd_pointers(fixture, tmp_path) -> None:
+    """``tiff_exif`` keeps the flat tags and removes what libtiff cannot write."""
+    from PIL import Image
+
+    image = P.load_image(fixture("sample.jpg"))
+    raw = image.info["exif"]
+    before = Image.Exif()
+    before.load(raw)
+    assert any(tag in before for tag in P.EXIF_IFD_POINTER_TAGS), "fixture without a sub-IFD pointer"
+    cleaned = Image.Exif()
+    cleaned.load(P.tiff_exif(raw))
+    assert not any(tag in cleaned for tag in P.EXIF_IFD_POINTER_TAGS)
+    assert cleaned[0x010F] == before[0x010F]        # Make survives
+    out = tmp_path / "clean.tiff"
+    image.save(str(out), "TIFF", compression="tiff_lzw", exif=P.tiff_exif(raw))
+    with Image.open(out) as written:
+        assert written.getexif()[0x010F] == "offconv"
+    assert P.tiff_exif(b"") == b""
+    assert P.tiff_exif(b"not an exif block") == b"not an exif block"
+
+
+def test_save_image_maps_every_writer_failure(source_image, tmp_path) -> None:
+    """Anything the writer raises - RuntimeError included - becomes a ConversionError."""
+    class Angry:
+        info: ClassVar[dict] = {}
+
+        def save(self, *args, **kwargs):
+            raise RuntimeError("Error setting from dictionary")
+
+    with pytest.raises(errors.ConversionError) as caught:
+        P.save_image(Angry(), tmp_path / "x.tiff", "tiff")
+    assert "RuntimeError" in caught.value.detail
 
 
 def test_alpha_is_kept_only_where_the_format_allows_it(source_image, tmp_path) -> None:

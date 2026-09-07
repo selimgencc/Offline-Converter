@@ -147,6 +147,8 @@ def test_code_and_kind_are_one_contract():
         errors.verify_failed("empty"), errors.input_missing("x"), errors.unknown_format("x"),
         errors.no_route("docx", "mp3"), errors.output_exists("x"), errors.output_locked(),
         errors.disk_full(), errors.encrypted_pdf(), errors.office_password(), errors.generic(),
+        errors.archive_password(), errors.bad_page_range("9-"), errors.sheet_not_found("Sayfa1"),
+        errors.remux_incompatible(), errors.no_such_stream(),
         *(errors.map_hresult(h, backend="office.word") for h in errors.HRESULT_MAP),
         errors.map_hresult(-2147000000, backend="office.word"),
         *(errors.map_stderr(text) for text in ("moov atom not found", "Unknown encoder 'x'",
@@ -158,6 +160,50 @@ def test_code_and_kind_are_one_contract():
         assert err.code in errors.CODES, err
         assert err.kind in errors.KINDS, err
     assert {e.code for e in produced} == set(errors.CODES)
+
+
+def test_the_option_codes_name_the_offending_option():
+    """The codes the GUI uses to highlight an option carry that option in ``extra``."""
+    pages = errors.bad_page_range("12-4", detail="out of range")
+    assert pages.code == "bad_page_range" and pages.kind == "input"
+    assert "12-4" in pages.message and pages.hint and pages.detail == "out of range"
+    assert pages.extra == {"option": "pages", "value": "12-4"}
+    assert errors.bad_page_range("1", option="slides").extra["option"] == "slides"
+
+    sheet = errors.sheet_not_found("Bütçe")
+    assert sheet.code == "sheet_not_found" and "Bütçe" in sheet.message
+    assert sheet.extra["option"] == "sheet"
+
+    archive = errors.archive_password(detail="7z: PasswordRequired")
+    assert archive.code == "archive_password" and archive.kind == "input"
+    assert archive.extra["option"] == "password" and archive.hint
+    assert archive.code != errors.office_password().code
+
+    remux = errors.remux_incompatible(detail="hevc/ac3 -> avi")
+    assert remux.code == "remux_incompatible" and remux.extra["option"] == "codec"
+
+    stream = errors.no_such_stream(detail="no subtitles")
+    assert stream.code == "no_such_stream" and stream.extra["option"] == "stream"
+
+
+def test_a_converter_may_keep_its_own_message_and_hint():
+    """Converters own their wording; the factory only fixes ``code`` / ``kind`` / ``extra``."""
+    err = errors.bad_page_range("5-1", message="Slayt aralığı geçersiz.", hint="1-12 arası yazın.")
+    assert err.message == "Slayt aralığı geçersiz." and err.hint == "1-12 arası yazın."
+    assert err.code == "bad_page_range"
+    assert errors.no_such_stream(message="No subtitle stream.").message == "No subtitle stream."
+
+
+def test_new_codes_are_translated_in_turkish():
+    i18n.set_language("tr")
+    try:
+        assert "şifre" in errors.archive_password().message
+        assert "aralığı" in errors.bad_page_range("1-").message
+        assert "sayfa" in errors.sheet_not_found("Ocak").message
+        assert "kapsayıcı" in errors.remux_incompatible().message
+        assert "akış" in errors.no_such_stream().message
+    finally:
+        i18n.set_language("en")
 
 
 def test_turkish_messages_exist():

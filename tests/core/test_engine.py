@@ -699,3 +699,80 @@ def test_route_fidelity_is_visible_on_the_snapshot(engine, fake_converters, make
     (snapshot,) = engine.engine.submit([make_txt()], "md")
     assert snapshot.fidelity is Fidelity.BASIC
     assert snapshot.available is True
+
+
+# --------------------------------------------------------------------------- #
+# Real converters: the commit and verification regressions of Section 4.7
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def real_engine(engine):
+    """The harness with the real converter registry instead of the fakes.
+
+    The Office and LibreOffice backends are pinned unavailable: these tests must never start a COM
+    server (that is what the ``office`` marker is for), so every route stays inside Python.
+    """
+    for backend in ("office.word", "office.powerpoint", "office.excel", "libreoffice"):
+        engine.backends.force(backend, False)
+    engine.registry.load()
+    return engine
+
+
+def into_out(tmp_path: Path) -> OutputPolicy:
+    """Write every output into ``tmp_path/out`` so the inputs are never touched."""
+    return OutputPolicy(mode=OutputMode.FIXED_DIR, base_dir=tmp_path / "out", mirror_tree=False)
+
+
+def test_a_password_protected_archive_is_not_reported_as_failed(real_engine, make_txt, tmp_path) -> None:
+    """VERIFYING cannot list an AES-256 7z without the password; the job is still DONE."""
+    py7zr = pytest.importorskip("py7zr")
+    (job,) = real_engine.run([make_txt("gizli.txt")], "7z", output_policy=into_out(tmp_path),
+                             options={"password": "s3cret"})
+    assert job.state is JobState.DONE, job.message
+    out = tmp_path / "out" / "gizli_merged.7z"          # archive creation is MANY_TO_ONE
+    assert job.outputs == (out,) and out.stat().st_size > 0
+    with pytest.raises(py7zr.exceptions.PasswordRequired), py7zr.SevenZipFile(str(out), "r") as archive:
+        archive.getnames()
+    with py7zr.SevenZipFile(str(out), "r", password="s3cret") as archive:
+        assert archive.getnames() == ["gizli.txt"]
+    assert real_engine.temp_leftovers(tmp_path / "out") == []
+
+
+def test_extraction_reproduces_the_archive_tree(real_engine, tmp_path) -> None:
+    """A ONE_TO_MANY commit keeps every produced file where the converter put it."""
+    import zipfile
+
+    archive = tmp_path / "arsiv.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("okubeni.txt", "kök")
+        zf.writestr("belgeler/rapor.txt", "rapor")
+        zf.writestr("belgeler/alt/rapor.txt", "derin")      # same base name, different folder
+    (job,) = real_engine.run([archive], "folder", op="extract", output_policy=into_out(tmp_path),
+                             options={"flatten_root": False})
+    assert job.state is JobState.DONE, job.message
+    root = tmp_path / "out" / "arsiv"
+    tree = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    assert tree == ["belgeler/alt/rapor.txt", "belgeler/rapor.txt", "okubeni.txt"]
+    assert (root / "belgeler" / "alt" / "rapor.txt").read_text(encoding="utf-8") == "derin"
+    assert (root / "belgeler" / "rapor.txt").read_text(encoding="utf-8") == "rapor"
+    assert sorted(job.outputs) == sorted(root / name for name in tree)
+    assert real_engine.temp_leftovers(tmp_path / "out") == []
+
+
+def test_a_per_sheet_csv_in_cp1254_reaches_done(real_engine, fixture, tmp_path) -> None:
+    """ONE_TO_MANY verification uses the options the converter ran with, not an empty expectation."""
+    from offconv.core.verify import verify_output
+
+    (job,) = real_engine.run([fixture("sample.xlsx")], "csv", output_policy=into_out(tmp_path),
+                             options={"sheet": "all", "output_encoding": "cp1254"})
+    assert job.state is JobState.DONE, job.message
+    files = sorted(Path(p) for p in job.outputs)
+    assert len(files) == 2 and all(p.parent == tmp_path / "out" / "sample_csv" for p in files)
+    for path in files:
+        raw = path.read_bytes()
+        with pytest.raises(UnicodeDecodeError):
+            raw.decode("utf-8")                             # really cp1254, not UTF-8
+        assert verify_output(path, "csv", {}) != []          # what an empty expectation reported
+        assert verify_output(path, "csv", {"output_encoding": "cp1254"}) == []
+    assert "şehir" in files[0].read_bytes().decode("cp1254")
+    assert real_engine.temp_leftovers(tmp_path / "out") == []

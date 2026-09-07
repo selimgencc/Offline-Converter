@@ -211,6 +211,57 @@ def test_a_truncated_zip_is_reported(fixture, tmp_path) -> None:
     assert problems and "BadZipFile" in problems[0]
 
 
+def _password_7z(path: Path, password: str = "gizli") -> Path:
+    """A header-encrypted (AES-256) 7z archive - what the "password" option produces."""
+    py7zr = pytest.importorskip("py7zr")
+    filters = [{"id": py7zr.FILTER_LZMA2, "preset": 6}, {"id": py7zr.FILTER_CRYPTO_AES256_SHA256}]
+    with py7zr.SevenZipFile(str(path), "w", filters=filters, password=password,
+                            header_encryption=True) as archive:
+        archive.writestr("merhaba dünya\n", "not.txt")
+    return path
+
+
+def test_a_password_protected_7z_is_a_valid_archive(tmp_path) -> None:
+    """Listing it needs the password; that must not fail a job the app itself just finished."""
+    py7zr = pytest.importorskip("py7zr")
+    path = _password_7z(tmp_path / "gizli.7z")
+    with pytest.raises(py7zr.exceptions.PasswordRequired), py7zr.SevenZipFile(str(path), "r") as archive:
+        archive.getnames()
+    assert verify_output(path, "7z") == []
+
+
+def test_a_password_protected_7z_is_listed_when_the_password_is_known(tmp_path) -> None:
+    path = _password_7z(tmp_path / "gizli.7z", "gizli")
+    assert verify_output(path, "7z", {"password": "gizli"}) == []
+    assert verify_output(path, "7z", {"password": "yanlış"}) == []      # still a valid archive
+
+
+def test_an_encrypted_archive_without_the_7z_signature_is_reported(tmp_path) -> None:
+    """The fallback still checks what it can: the container header."""
+    path = tmp_path / "fake.7z"
+    path.write_bytes(b"NOT-A-7Z" + bytes(64))
+
+    def angry(*args, **kwargs):
+        raise RuntimeError("password required for the header")
+
+    import py7zr
+
+    original = py7zr.SevenZipFile
+    py7zr.SevenZipFile = angry
+    try:
+        problems = verify_output(path, "7z")
+    finally:
+        py7zr.SevenZipFile = original
+    assert problems and "signature" in problems[0]
+
+
+def test_a_broken_7z_is_still_reported(tmp_path, fixture) -> None:
+    """Only "needs a password" is forgiven - a truncated archive is not."""
+    broken = tmp_path / "broken.7z"
+    broken.write_bytes(fixture("sample.7z").read_bytes()[:64])
+    assert verify_output(broken, "7z")
+
+
 def test_an_empty_epub_is_reported(tmp_path) -> None:
     path = tmp_path / "empty.epub"
     with zipfile.ZipFile(path, "w"):
@@ -240,6 +291,20 @@ def test_a_declared_encoding_is_honoured(fixture) -> None:
     path = fixture("sample_cp1254.txt")
     assert verify_output(path, "txt", {"encoding": "cp1254"}) == []
     assert verify_output(path, "txt") == [t("verify.text_undecodable")]
+
+
+def test_a_declared_output_encoding_is_honoured(tmp_path) -> None:
+    """Converters that write a file declare ``output_encoding``; verification must accept it."""
+    path = tmp_path / "sheet.csv"
+    path.write_bytes("ad,puan\nAyşe,91\nÇağla,88\n".encode("cp1254"))
+    assert verify_output(path, "csv", {"output_encoding": "cp1254"}) == []
+    assert verify_output(path, "csv", {"encoding": "cp1254"}) == []
+    assert verify_output(path, "csv", {"encoding": "auto"}) == [t("verify.text_undecodable")]
+    # the media group calls the same option "encoding_out" (extracted subtitles)
+    vtt = tmp_path / "altyazi.vtt"
+    vtt.write_bytes("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nGüzel bir gün\n".encode("cp1254"))
+    assert verify_output(vtt, "vtt", {"encoding_out": "cp1254", "encoding": "auto"}) == []
+    assert verify.ENCODING_KEYS == ("output_encoding", "encoding_out", "encoding")
 
 
 def test_broken_json_is_reported(tmp_path) -> None:

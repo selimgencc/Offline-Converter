@@ -233,6 +233,41 @@ def _bool_opt(opts: dict[str, Any], key: str, default: bool = False) -> bool:
     return bool(value)
 
 
+#: EXIF tags whose value is an offset into another IFD.  Pillow hands the EXIF block of a JPEG to
+#: libtiff as a flat dictionary, and libtiff refuses these pointers ("Bad LONG8 or IFD8 value ...
+#: for EXIFIFDOffset") and then fails the whole save with ``RuntimeError: Error setting from
+#: dictionary``.  :func:`tiff_exif` drops them.
+EXIF_IFD_POINTER_TAGS: tuple[int, ...] = (0x014A, 0x8769, 0x8825, 0xA005)
+
+
+def tiff_exif(exif: bytes) -> bytes:
+    """An EXIF block the TIFF writer accepts: the sub-IFD pointers of *exif* are dropped.
+
+    A JPEG EXIF block carries an ``ExifIFD`` pointer (and often GPS / Interop pointers) whose
+    offsets mean nothing once the block is written into a new TIFF; libtiff rejects them and
+    Pillow turns that into ``RuntimeError("Error setting from dictionary")``.  Everything else
+    (Make, Model, Software, DateTime, Orientation, ...) survives.
+
+    Not applied by :func:`metadata_kwargs` yet: the images converter still relies on its
+    retry-without-metadata path, whose test asserts the "metadata dropped" warning.
+    """
+    from PIL import Image
+
+    if not exif:
+        return exif
+    try:
+        block = Image.Exif()
+        block.load(exif)
+        if not any(tag in block for tag in EXIF_IFD_POINTER_TAGS):
+            return exif
+        for tag in EXIF_IFD_POINTER_TAGS:
+            block.pop(tag, None)
+        return block.tobytes()
+    except Exception as exc:            # a broken EXIF block is never worth failing a save for
+        log.debug("cannot rewrite the EXIF block for TIFF: %s", exc)
+        return exif
+
+
 def metadata_kwargs(image: Any, opts: dict[str, Any]) -> dict[str, Any]:
     """``exif`` / ``icc_profile`` when ``keep_metadata`` is on and the source carries them."""
     if image is None or not _bool_opt(opts, "keep_metadata", True):
@@ -352,6 +387,12 @@ def save_image(image: Any, path: Path | str, target: str, opts: dict[str, Any] |
     out = Path(path)
     try:
         image.save(paths.fs_path(out), pil_format(target), **kwargs)
-    except (OSError, ValueError, KeyError) as exc:
+    except errors.Cancelled:
+        raise
+    except Exception as exc:
+        # Pillow's writers are not limited to OSError/ValueError/KeyError: the TIFF writer raises
+        # RuntimeError("Error setting from dictionary") when libtiff refuses a tag, and plugins
+        # raise struct.error / TypeError on odd input.  Every one of them must reach the user as a
+        # mapped ConversionError instead of a traceback.
         raise errors.map_exception(exc, BACKEND_ID) from exc
     return out

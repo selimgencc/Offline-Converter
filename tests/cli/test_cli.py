@@ -1,10 +1,21 @@
-"""CLI tests (DESIGN 7 and 9.6): doctor / formats / resolve, exit codes and the renderers."""
+"""CLI tests (DESIGN 7 and 9.6): every subcommand driven through ``main(argv)``, plus the renderers.
+
+Two contexts are used:
+
+* ``context`` - fake backends and two fake routes (``txt -> md``, ``txt -> docx`` needing Word); it
+  keeps the read-only commands and the exit-code paths fast and deterministic;
+* ``real_context`` - the real converter registry with Office and LibreOffice pinned unavailable, so
+  the conversions below really run but never start a COM server (that is what the ``office`` marker
+  is for).
+"""
 from __future__ import annotations
 
 import io
 import json
 import subprocess
 import sys
+import types
+from pathlib import Path
 
 import pytest
 
@@ -24,17 +35,6 @@ def english():
     i18n.set_language(previous)
 
 
-NOT_IMPLEMENTED = [
-    ["convert", "a.txt", "--to", "pdf"],
-    ["presets", "list"],
-    ["history"],
-    ["pdf", "to-text", "a.pdf"],
-    ["shell", "install", "--all", "--dry-run"],
-    ["self-test", "--quick"],
-    ["gui"],
-]
-
-
 @pytest.fixture
 def context(app_settings, fake_backends, fake_converters, settings_path):
     """A :class:`CliContext` with two fake routes: ``txt -> md`` and ``txt -> docx`` (needs Word)."""
@@ -48,8 +48,26 @@ def context(app_settings, fake_backends, fake_converters, settings_path):
     return cli.CliContext(app_settings, fake_backends, registry, settings_path)
 
 
+@pytest.fixture
+def real_context(app_settings, settings_path):
+    """The real registry with every Office backend pinned unavailable (no COM in the CLI tests)."""
+    from offconv.core.backends import BackendRegistry
+    from offconv.core.registry import ConverterRegistry
+
+    backends = BackendRegistry(app_settings)
+    for backend in ("office.word", "office.powerpoint", "office.excel", "libreoffice"):
+        backends.force(backend, False)
+    registry = ConverterRegistry(backends)
+    registry.load()
+    return cli.CliContext(app_settings, backends, registry, settings_path)
+
+
 def run(argv, context=None) -> int:
     return cli.main(["--lang", "en", *argv], context=context)
+
+
+def json_lines(text: str) -> list[dict]:
+    return [json.loads(line) for line in text.splitlines() if line.strip().startswith("{")]
 
 
 # --------------------------------------------------------------------------- #
@@ -84,14 +102,8 @@ def test_every_section_7_subcommand_is_present() -> None:
                         "shell", "self-test", "gui"}
 
 
-@pytest.mark.parametrize("argv", NOT_IMPLEMENTED)
-def test_the_later_subcommands_exit_with_the_usage_code(argv, context, capsys) -> None:
-    assert run(argv, context) == cli.EXIT_USAGE
-    assert "not implemented" in capsys.readouterr().err.lower()
-
-
 def test_convert_accepts_the_full_flag_set() -> None:
-    """The skeleton must already parse every Section 7 flag so scripts keep working."""
+    """Every Section 7 flag must keep parsing so scripts written against 2.0 keep working."""
     parser = cli.build_parser()
     args = parser.parse_args(["convert", "a.pptx", "b.pptx", "--to", "pdf", "--op", "merge",
                               "--preset", "lecture-pdf", "-o", "dpi=150", "-o", "quality=80",
@@ -224,6 +236,623 @@ def test_resolve_with_an_op(context, fake_converters, capsys) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# convert
+# --------------------------------------------------------------------------- #
+
+def test_convert_really_converts_a_png(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out)],
+               real_context) == cli.EXIT_OK
+    text = capsys.readouterr().out
+    assert "OK" in text and "sample.png -> sample.jpg" in text
+    assert "Done: 1, failed: 0" in text
+    produced = out / "sample.jpg"
+    assert produced.is_file() and produced.stat().st_size > 0
+
+
+def test_convert_leaves_no_temp_files(real_context, fixture, tmp_path) -> None:
+    from offconv.core import naming
+
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "webp", "--out-dir", str(out)],
+               real_context) == cli.EXIT_OK
+    assert naming.find_temp_paths(out) == []
+
+
+def test_convert_dry_run_converts_nothing(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out),
+                "--dry-run"], real_context) == cli.EXIT_OK
+    text = capsys.readouterr().out
+    assert "Dry run" in text
+    assert "PNG -> JPG (images, native)" in text
+    assert str(out / "sample.jpg") in text
+    assert "1 file(s) would be converted, 0 skipped." in text
+    assert not (out / "sample.jpg").exists()
+
+
+def test_convert_dry_run_json_ends_with_batch_done(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out),
+                "--dry-run", "--json"], real_context) == cli.EXIT_OK
+    lines = json_lines(capsys.readouterr().out)
+    assert lines[0]["event"] == "plan"
+    assert lines[0]["target"] == "jpg" and lines[0]["route"].startswith("PNG -> JPG")
+    assert lines[0]["outputs"] == [str(out / "sample.jpg")]
+    assert lines[-1] == {"event": "batch_done", "dry_run": True, "done": 0, "failed": 0,
+                         "cancelled": 0, "skipped": 0, "planned": 1, "jobs": [lines[0]["job"]]}
+
+
+def test_convert_dry_run_reports_an_unroutable_input(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "xlsx", "--out-dir", str(tmp_path),
+                "--dry-run"], real_context) == cli.EXIT_FAILED
+    assert "skipped:" in capsys.readouterr().out
+
+
+def test_convert_json_mirrors_the_job_events(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out),
+                "--json"], real_context) == cli.EXIT_OK
+    lines = json_lines(capsys.readouterr().out)
+    kinds = [line["event"] for line in lines]
+    assert kinds[0] == "added" and kinds[-1] == "batch_done"
+    assert {"state", "progress", "batch_started"} <= set(kinds)
+    progress = [line for line in lines if line["event"] == "progress"]
+    assert progress and all(0.0 <= line["fraction"] <= 1.0 for line in progress)
+    done = lines[-1]
+    assert done["done"] == 1 and done["failed"] == 0 and done["skipped"] == 0
+    assert done["outputs"] == [str(out / "sample.jpg")]
+
+
+def test_convert_quiet_prints_nothing(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out),
+                "--quiet"], real_context) == cli.EXIT_OK
+    assert capsys.readouterr().out == ""
+    assert (out / "sample.jpg").is_file()
+
+
+def test_convert_honours_the_template_and_the_subdir(real_context, fixture, tmp_path, capsys) -> None:
+    source = tmp_path / "kaynak" / "sample.png"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(fixture("sample.png").read_bytes())
+    assert run(["convert", str(source), "--to", "jpg", "--subdir", "cikti",
+                "--template", "{stem}_{target}"], real_context) == cli.EXIT_OK
+    assert (source.parent / "cikti" / "sample_jpg.jpg").is_file()
+
+
+def test_convert_on_exists_skip(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "sample.jpg").write_bytes(b"eski")
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out),
+                "--on-exists", "skip"], real_context) == cli.EXIT_FAILED
+    assert "SKIP" in capsys.readouterr().out
+    assert (out / "sample.jpg").read_bytes() == b"eski"
+
+
+def test_convert_combines_images_into_one_pdf(real_context, fixture, tmp_path, capsys) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    out = tmp_path / "out"
+    first = tmp_path / "a.png"
+    second = tmp_path / "b.png"
+    first.write_bytes(fixture("sample.png").read_bytes())
+    second.write_bytes(fixture("sample.png").read_bytes())
+    assert run(["convert", str(first), str(second), "--to", "pdf", "--combine",
+                "--out-dir", str(out)], real_context) == cli.EXIT_OK
+    produced = list(out.glob("*.pdf"))
+    assert len(produced) == 1
+    with pymupdf.open(produced[0]) as doc:
+        assert doc.page_count == 2
+
+
+def test_convert_recurses_into_folders(real_context, fixture, tmp_path) -> None:
+    tree = tmp_path / "tree" / "alt"
+    tree.mkdir(parents=True)
+    (tree / "sample.png").write_bytes(fixture("sample.png").read_bytes())
+    out = tmp_path / "out"
+    assert run(["convert", str(tmp_path / "tree"), "--to", "jpg", "--out-dir", str(out),
+                "--recursive"], real_context) == cli.EXIT_OK
+    assert (out / "alt" / "sample.jpg").is_file()          # mirror_tree keeps the sub-folder
+
+
+def test_convert_no_recursive_finds_nothing_in_a_subfolder(real_context, fixture, tmp_path) -> None:
+    tree = tmp_path / "tree" / "alt"
+    tree.mkdir(parents=True)
+    (tree / "sample.png").write_bytes(fixture("sample.png").read_bytes())
+    out = tmp_path / "out"
+    assert run(["convert", str(tmp_path / "tree"), "--to", "jpg", "--out-dir", str(out),
+                "--no-recursive"], real_context) == cli.EXIT_OK
+    assert not out.exists() or list(out.rglob("*.jpg")) == []
+
+
+def test_convert_applies_a_preset_and_lets_dash_o_override_it(real_context, fixture, tmp_path,
+                                                              capsys) -> None:
+    """``--preset`` first, ``-o`` on top (Section 7)."""
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--preset", "web-image", "-o", "quality=55",
+                "--out-dir", str(out), "--dry-run", "--json"], real_context) == cli.EXIT_OK
+    plan = json_lines(capsys.readouterr().out)[0]
+    options = plan["options"]["images"]
+    assert plan["target"] == "webp"
+    assert options["resize_mode"] == "long_edge"           # from the preset
+    assert options["quality"] == 55                        # -o wins
+
+
+def test_convert_rejects_an_unknown_preset(real_context, fixture, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--preset", "yok"], real_context) == cli.EXIT_USAGE
+    assert "Unknown preset: yok" in capsys.readouterr().err
+
+
+def test_convert_needs_a_target(real_context, fixture, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png"))], real_context) == cli.EXIT_USAGE
+    assert "target format is required" in capsys.readouterr().err
+
+
+def test_convert_rejects_an_unknown_target_format(real_context, fixture, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "zzz"], real_context) == cli.EXIT_USAGE
+    assert "Unknown format: zzz" in capsys.readouterr().err
+
+
+def test_convert_rejects_an_unknown_option(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "-o", "nosuch=1",
+                "--out-dir", str(tmp_path / "out")], real_context) == cli.EXIT_USAGE
+    assert "Unknown option for this route: nosuch" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "sample.jpg").exists()
+
+
+def test_convert_rejects_an_out_of_range_option_value(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "-o", "quality=500",
+                "--out-dir", str(tmp_path / "out")], real_context) == cli.EXIT_USAGE
+    err = capsys.readouterr().err
+    assert "[images]" in err and "quality" in err
+
+
+def test_convert_rejects_a_malformed_option_pair(real_context, fixture, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "-o", "quality"],
+               real_context) == cli.EXIT_USAGE
+    assert "-o expects key=value" in capsys.readouterr().err
+
+
+def test_a_converter_scoped_option_is_accepted(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "-o", "images.quality=55",
+                "--out-dir", str(tmp_path / "out"), "--dry-run", "--json"],
+               real_context) == cli.EXIT_OK
+    plan = json_lines(capsys.readouterr().out)[0]
+    assert plan["options"]["images"]["quality"] == 55
+
+
+def test_convert_without_a_route_exits_one(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "xlsx", "--out-dir", str(tmp_path)],
+               real_context) == cli.EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "SKIP" in out and "skipped: 1" in out
+
+
+def test_convert_reports_a_missing_input(real_context, tmp_path, capsys) -> None:
+    assert run(["convert", str(tmp_path / "yok.png"), "--to", "jpg", "--out-dir", str(tmp_path)],
+               real_context) == cli.EXIT_FAILED
+    assert "SKIP" in capsys.readouterr().out
+
+
+def test_convert_exits_three_when_the_backend_is_missing(context, tmp_path, capsys) -> None:
+    """Nothing could run because Word is not installed - Section 7 exit code 3."""
+    source = tmp_path / "not.txt"
+    source.write_text("merhaba", encoding="utf-8")
+    assert run(["convert", str(source), "--to", "docx", "--out-dir", str(tmp_path / "out")],
+               context) == cli.EXIT_BACKEND_MISSING
+    out = capsys.readouterr().out
+    assert "SKIP" in out and "Microsoft Word" in out
+
+
+def test_force_basic_prefers_the_office_free_route(real_context, fixture, tmp_path, capsys) -> None:
+    real_context.backends.force("office.powerpoint", True)
+    assert real_context.registry.resolve("pptx", "pdf").converter_ids == ("office_powerpoint",)
+    assert run(["convert", str(fixture("sample.pptx")), "--to", "pdf", "--out-dir", str(tmp_path),
+                "--dry-run", "--force-basic"], real_context) == cli.EXIT_OK
+    assert "office_mupdf" in capsys.readouterr().out
+
+
+def test_workers_is_not_written_back_to_settings(real_context, fixture, tmp_path) -> None:
+    before = real_context.settings_path.read_text(encoding="utf-8") if \
+        real_context.settings_path.is_file() else ""
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--workers", "3",
+                "--out-dir", str(tmp_path / "out")], real_context) == cli.EXIT_OK
+    after = real_context.settings_path.read_text(encoding="utf-8") if \
+        real_context.settings_path.is_file() else ""
+    assert after == before
+
+
+def test_ctrl_c_during_a_batch_returns_130(real_context, fixture, tmp_path, monkeypatch, capsys) -> None:
+    from offconv.core import naming
+
+    def interrupt(self, timeout=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(render.TextSink, "wait", interrupt)
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out)],
+               real_context) == cli.EXIT_INTERRUPTED
+    assert "Cancelled" in capsys.readouterr().err
+    assert not out.exists() or naming.find_temp_paths(out) == []
+
+
+def test_turkish_output_uses_the_cli_fragment(real_context, fixture, tmp_path, capsys) -> None:
+    assert cli.main(["--lang", "tr", "convert", str(fixture("sample.png")), "--to", "jpg",
+                     "--out-dir", str(tmp_path / "out"), "--dry-run"],
+                    context=real_context) == cli.EXIT_OK
+    assert "Deneme çalıştırması" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# presets
+# --------------------------------------------------------------------------- #
+
+def test_presets_list(real_context, capsys) -> None:
+    assert run(["presets", "list"], real_context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "lecture-pdf" in out and "built-in" in out and "Categories" in out
+
+
+def test_presets_defaults_to_list(real_context, capsys) -> None:
+    assert run(["presets"], real_context) == cli.EXIT_OK
+    assert "avi-mp4" in capsys.readouterr().out
+
+
+def test_presets_show(real_context, capsys) -> None:
+    assert run(["presets", "show", "avi-mp4"], real_context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "avi-mp4" in out and "mp4" in out
+    assert "media_video" in out and '"crf": 23' in out
+
+
+def test_presets_show_rejects_an_unknown_id(real_context, capsys) -> None:
+    assert run(["presets", "show", "yok"], real_context) == cli.EXIT_USAGE
+    assert "Unknown preset: yok" in capsys.readouterr().err
+
+
+def test_presets_export_import_delete_round_trip(real_context, tmp_path, capsys) -> None:
+    exported = tmp_path / "dis" / "web-image.json"
+    assert run(["presets", "export", "web-image", str(exported)], real_context) == cli.EXIT_OK
+    assert json.loads(exported.read_text(encoding="utf-8"))["id"] == "web-image"
+
+    data = json.loads(exported.read_text(encoding="utf-8"))
+    data["id"] = "benim-onayarim"
+    data["name"] = {"tr": "Benim ön ayarım", "en": "My preset"}
+    mine = tmp_path / "benim.json"
+    mine.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    real_context.preset_store = None                       # a fresh store, like a new process
+    assert run(["presets", "import", str(mine)], real_context) == cli.EXIT_OK
+    assert (real_context.settings_path.parent / "presets" / "benim-onayarim.json").is_file()
+
+    real_context.preset_store = None
+    assert run(["presets", "list"], real_context) == cli.EXIT_OK
+    assert "benim-onayarim" in capsys.readouterr().out
+
+    assert run(["presets", "delete", "benim-onayarim"], real_context) == cli.EXIT_OK
+    assert not (real_context.settings_path.parent / "presets" / "benim-onayarim.json").exists()
+
+
+def test_presets_delete_refuses_a_builtin(real_context, capsys) -> None:
+    assert run(["presets", "delete", "avi-mp4"], real_context) == cli.EXIT_FAILED
+    assert "built-in preset" in capsys.readouterr().err
+
+
+def test_presets_import_reports_a_broken_file(real_context, tmp_path, capsys) -> None:
+    bad = tmp_path / "bozuk.json"
+    bad.write_text("{ not json", encoding="utf-8")
+    assert run(["presets", "import", str(bad)], real_context) == cli.EXIT_USAGE
+    assert "could not be imported" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
+# history
+# --------------------------------------------------------------------------- #
+
+def test_history_is_empty_at_first(real_context, capsys) -> None:
+    assert run(["history"], real_context) == cli.EXIT_OK
+    assert "The history is empty." in capsys.readouterr().out
+
+
+def test_history_records_a_conversion(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out)],
+               real_context) == cli.EXIT_OK
+    capsys.readouterr()
+    assert run(["history"], real_context) == cli.EXIT_OK
+    text = capsys.readouterr().out
+    assert "sample.png" in text and "sample.jpg" in text and "done" in text
+
+
+def test_history_json_and_query_and_clear(real_context, fixture, tmp_path, capsys) -> None:
+    out = tmp_path / "out"
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(out)],
+               real_context) == cli.EXIT_OK
+    capsys.readouterr()
+
+    assert run(["history", "--json", "--limit", "5"], real_context) == cli.EXIT_OK
+    rows = json.loads(capsys.readouterr().out)
+    assert len(rows) == 1
+    assert rows[0]["target"] == "jpg" and rows[0]["status"] == "done"
+    assert rows[0]["outputs"] == [str(out / "sample.jpg")]
+
+    assert run(["history", "--query", "hicbiryerde", "--json"], real_context) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out) == []
+
+    assert run(["history", "clear"], real_context) == cli.EXIT_OK
+    assert "1 history record(s) removed." in capsys.readouterr().out
+    assert run(["history"], real_context) == cli.EXIT_OK
+    assert "The history is empty." in capsys.readouterr().out
+
+
+def test_a_dry_run_is_not_recorded(real_context, fixture, tmp_path, capsys) -> None:
+    assert run(["convert", str(fixture("sample.png")), "--to", "jpg", "--out-dir", str(tmp_path),
+                "--dry-run"], real_context) == cli.EXIT_OK
+    capsys.readouterr()
+    assert run(["history"], real_context) == cli.EXIT_OK
+    assert "The history is empty." in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- #
+# pdf shortcuts
+# --------------------------------------------------------------------------- #
+
+def test_pdf_without_an_action_is_a_usage_error(real_context, capsys) -> None:
+    assert run(["pdf"], real_context) == cli.EXIT_USAGE
+    assert "Choose an operation" in capsys.readouterr().err
+
+
+def test_pdf_merge(real_context, fixture, tmp_path) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    source = fixture("sample.pdf")
+    with pymupdf.open(source) as doc:
+        pages = doc.page_count
+    first, second = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    first.write_bytes(source.read_bytes())
+    second.write_bytes(source.read_bytes())
+    merged = tmp_path / "birlesik.pdf"
+    assert run(["pdf", "merge", str(first), str(second), "-o", str(merged)],
+               real_context) == cli.EXIT_OK
+    assert merged.is_file()
+    with pymupdf.open(merged) as doc:
+        assert doc.page_count == 2 * pages
+
+
+def test_pdf_split_every(real_context, fixture, tmp_path, capsys) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    with pymupdf.open(source) as doc:
+        pages = doc.page_count
+    assert run(["pdf", "split", str(source), "--every", "2"], real_context) == cli.EXIT_OK
+    parts = sorted((tmp_path / "a_pdf").glob("*.pdf"))
+    assert len(parts) == (pages + 1) // 2
+
+
+def test_pdf_split_pages(real_context, fixture, tmp_path) -> None:
+    pytest.importorskip("pymupdf")
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    assert run(["pdf", "split", str(source), "--pages", "1,2"], real_context) == cli.EXIT_OK
+    assert len(sorted((tmp_path / "a_pdf").glob("*.pdf"))) == 2
+
+
+def test_pdf_rotate_compress_protect_unlock(real_context, fixture, tmp_path) -> None:
+    """A same-format op names itself after what it did instead of colliding with its input."""
+    pymupdf = pytest.importorskip("pymupdf")
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    assert run(["pdf", "rotate", str(source), "--angle", "90"], real_context) == cli.EXIT_OK
+    assert run(["pdf", "compress", str(source), "--level", "email"], real_context) == cli.EXIT_OK
+    assert run(["pdf", "protect", str(source), "--user", "gizli"], real_context) == cli.EXIT_OK
+    rotated = tmp_path / "a_rotated.pdf"
+    compressed = tmp_path / "a_compressed.pdf"
+    protected = tmp_path / "a_protected.pdf"
+    assert rotated.is_file() and compressed.is_file() and protected.is_file()
+    assert not list(tmp_path.glob("a (*.pdf")), "the input must never be shadowed by 'a (1).pdf'"
+    with pymupdf.open(rotated) as doc:
+        assert doc[0].rotation == 90
+    with pymupdf.open(protected) as doc:
+        assert doc.needs_pass
+    assert run(["pdf", "unlock", str(protected), "--password", "gizli"],
+               real_context) == cli.EXIT_OK
+    assert (tmp_path / "a_protected_unlocked.pdf").is_file()
+
+
+def test_pdf_actions_accept_an_output_location(real_context, fixture, tmp_path) -> None:
+    """Every pdf action takes the same --out-dir/-o flags as convert, not only merge."""
+    pymupdf = pytest.importorskip("pymupdf")
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    exact = tmp_path / "kucuk.pdf"
+    assert run(["pdf", "compress", str(source), "--level", "email", "-o", str(exact)],
+               real_context) == cli.EXIT_OK
+    assert exact.is_file()
+
+    out_dir = tmp_path / "cikti"
+    assert run(["pdf", "rotate", str(source), "--angle", "180", "--out-dir", str(out_dir)],
+               real_context) == cli.EXIT_OK
+    produced = sorted(out_dir.glob("*.pdf"))
+    assert len(produced) == 1
+    with pymupdf.open(produced[0]) as doc:
+        assert doc[0].rotation == 180
+
+    pages_dir = tmp_path / "sayfalar"
+    assert run(["pdf", "to-images", str(source), "--dpi", "72", "--out-dir", str(pages_dir)],
+               real_context) == cli.EXIT_OK
+    assert list(pages_dir.rglob("*.png"))
+
+    assert run(["pdf", "compress", str(source), "--template", "{stem}-kucuk",
+                "--out-dir", str(out_dir)], real_context) == cli.EXIT_OK
+    assert (out_dir / "a-kucuk.pdf").is_file()
+
+
+def test_pdf_to_text_and_to_images(real_context, fixture, tmp_path) -> None:
+    pytest.importorskip("pymupdf")
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    assert run(["pdf", "to-text", str(source)], real_context) == cli.EXIT_OK
+    assert (tmp_path / "a.txt").is_file()
+    assert run(["pdf", "to-images", str(source), "--dpi", "72"], real_context) == cli.EXIT_OK
+    assert sorted((tmp_path / "a_png").glob("*.png"))
+
+
+def test_pdf_to_images_rejects_an_unknown_format(real_context, fixture, tmp_path, capsys) -> None:
+    source = tmp_path / "a.pdf"
+    source.write_bytes(fixture("sample.pdf").read_bytes())
+    assert run(["pdf", "to-images", str(source), "--format", "zzz"], real_context) == cli.EXIT_USAGE
+    assert "Unknown format" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
+# shell integration
+# --------------------------------------------------------------------------- #
+
+def fake_integration(monkeypatch, *, install=None, uninstall=None):
+    """Install a stand-in for ``offconv.gui.integration`` (the GUI package owns the real one)."""
+    module = types.ModuleType("offconv.gui.integration")
+    if install is not None:
+        module.install = install
+    if uninstall is not None:
+        module.uninstall = uninstall
+    monkeypatch.setitem(sys.modules, "offconv.gui", types.ModuleType("offconv.gui"))
+    monkeypatch.setitem(sys.modules, "offconv.gui.integration", module)
+    return module
+
+
+def test_shell_without_an_action_is_a_usage_error(context, capsys) -> None:
+    assert run(["shell"], context) == cli.EXIT_USAGE
+    assert "install" in capsys.readouterr().err
+
+
+def test_shell_reports_a_missing_integration_module(context, monkeypatch, capsys) -> None:
+    monkeypatch.setitem(sys.modules, "offconv.gui.integration", None)
+    assert run(["shell", "install", "--all"], context) == cli.EXIT_BACKEND_MISSING
+    assert "Desktop integration is not available" in capsys.readouterr().err
+
+
+def test_shell_install_passes_every_item(context, monkeypatch, capsys) -> None:
+    seen = {}
+
+    def install(items, *, dry_run=False):
+        seen["items"] = list(items)
+        seen["dry_run"] = dry_run
+        return [f"created {name}" for name in items]
+
+    fake_integration(monkeypatch, install=install)
+    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
+    assert run(["shell", "install", "--all", "--dry-run"], context) == cli.EXIT_OK
+    assert seen["items"] == list(cli.SHELL_ITEMS) and seen["dry_run"] is True
+    out = capsys.readouterr().out
+    assert "created desktop" in out and "Dry run" in out
+
+
+def test_shell_install_selects_only_the_given_items(context, monkeypatch) -> None:
+    seen = {}
+    fake_integration(monkeypatch, install=lambda items, *, dry_run=False: seen.setdefault("i", list(items)))
+    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
+    assert run(["shell", "install", "--desktop", "--context-menu"], context) == cli.EXIT_OK
+    assert seen["i"] == ["desktop", "context_menu"]
+
+
+def test_shell_skips_start_menu_and_sendto_on_a_store_python(context, monkeypatch, capsys) -> None:
+    """Store-Python rule: registry items and the Desktop shortcut work, Start Menu / Send To do not."""
+    seen = {}
+    fake_integration(monkeypatch, install=lambda items, *, dry_run=False: seen.setdefault("i", list(items)))
+    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: True)
+    assert run(["shell", "install", "--all"], context) == cli.EXIT_OK
+    assert seen["i"] == ["desktop", "context_menu", "app_paths"]
+    out = capsys.readouterr().out
+    assert "start_menu, sendto" in out
+
+
+def test_shell_uninstall(context, monkeypatch, capsys) -> None:
+    fake_integration(monkeypatch, uninstall=lambda *, dry_run=False: ["removed desktop"])
+    assert run(["shell", "uninstall"], context) == cli.EXIT_OK
+    assert "removed desktop" in capsys.readouterr().out
+
+
+def test_shell_reports_a_failing_integration(context, monkeypatch, capsys) -> None:
+    def boom(items, *, dry_run=False):
+        raise OSError("registry is read-only")
+
+    fake_integration(monkeypatch, install=boom)
+    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
+    assert run(["shell", "install", "--all"], context) == cli.EXIT_FAILED
+    assert "registry is read-only" in capsys.readouterr().err
+
+
+def test_shell_reports_an_incomplete_integration_module(context, monkeypatch, capsys) -> None:
+    fake_integration(monkeypatch)
+    assert run(["shell", "install", "--all"], context) == cli.EXIT_BACKEND_MISSING
+    assert "install()" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
+# self-test
+# --------------------------------------------------------------------------- #
+
+def test_self_test_quick(real_context, capsys) -> None:
+    assert run(["self-test", "--quick"], real_context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Self test" in out
+    for case in ("pillow", "pymupdf", "markup", "data-tree"):
+        assert case in out
+    assert "0 failed" in out
+    assert "ffmpeg" not in out                              # --quick leaves the slow cases out
+
+
+def test_self_test_keeps_its_files_with_out(real_context, tmp_path, capsys) -> None:
+    target = tmp_path / "kendi-sinama"
+    assert run(["self-test", "--quick", "--out", str(target)], real_context) == cli.EXIT_OK
+    assert (target / "input" / "selftest.png").is_file()
+    assert (target / "output" / "selftest.jpg").is_file()
+    assert str(target) in capsys.readouterr().out
+
+
+def test_self_test_reports_a_route_that_is_missing_here(real_context, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cli, "SELF_TEST_CASES", (
+        cli.SelfTestCase("nope", "x.txt", "txt", "mp4", cli._write_text("x"), quick=True),))
+    assert run(["self-test", "--quick"], real_context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "no route on this machine" in out and "1 skipped" in out
+
+
+# --------------------------------------------------------------------------- #
+# gui
+# --------------------------------------------------------------------------- #
+
+def test_gui_reports_a_missing_package(context, monkeypatch, capsys) -> None:
+    monkeypatch.setitem(sys.modules, "offconv.gui.app", None)
+    assert run(["gui"], context) == cli.EXIT_USAGE
+    assert "graphical interface cannot be started" in capsys.readouterr().err
+
+
+def test_gui_forwards_the_arguments(context, monkeypatch) -> None:
+    seen = {}
+
+    def gui_main(argv):
+        seen["argv"] = list(argv)
+        return 0
+
+    module = types.ModuleType("offconv.gui.app")
+    module.main = gui_main
+    monkeypatch.setitem(sys.modules, "offconv.gui", types.ModuleType("offconv.gui"))
+    monkeypatch.setitem(sys.modules, "offconv.gui.app", module)
+    assert run(["gui", "a.pptx", "--preset", "lecture-pdf", "--to", "pdf", "--start"],
+               context) == cli.EXIT_OK
+    assert seen["argv"] == ["a.pptx", "--preset", "lecture-pdf", "--to", "pdf", "--start"]
+
+
+def test_gui_reports_a_module_without_main(context, monkeypatch, capsys) -> None:
+    monkeypatch.setitem(sys.modules, "offconv.gui", types.ModuleType("offconv.gui"))
+    monkeypatch.setitem(sys.modules, "offconv.gui.app", types.ModuleType("offconv.gui.app"))
+    assert run(["gui"], context) == cli.EXIT_USAGE
+    assert "main()" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
 # Interruption and error handling
 # --------------------------------------------------------------------------- #
 
@@ -283,11 +912,11 @@ def test_console_script_points_at_main() -> None:
 
 def test_the_cli_package_does_not_shadow_the_main_module() -> None:
     """``offconv.cli.main`` must resolve to the module the console script points at."""
-    import types
+    import types as _types
 
     from offconv import cli as cli_package
 
-    assert isinstance(cli_package.main, types.ModuleType)
+    assert isinstance(cli_package.main, _types.ModuleType)
     assert callable(cli_package.main.main)
 
 
@@ -318,6 +947,20 @@ def test_markdown_table() -> None:
     assert text.splitlines() == ["| x | y |", "|---|---|", "| a | b |"]
 
 
+def test_output_summary_collapses_long_lists() -> None:
+    assert render.output_summary([]) == "-"
+    assert render.output_summary([Path("a.png")]) == "a.png"
+    many = [Path(f"p{i}.png") for i in range(10)]
+    assert render.output_summary(many) == "p0.png, p1.png, p2.png (+7)"
+
+
+def test_colours_only_on_a_tty() -> None:
+    plain = io.StringIO()
+    assert render.supports_color(plain) is False
+    assert render.colorize("OK", render.OK_MARK, enabled=False) == "OK"
+    assert render.colorize("OK", render.OK_MARK, enabled=True).startswith("\033[32m")
+
+
 def test_sinks_render_engine_events(engine, fake_converters, tmp_path) -> None:
     engine.registry.register(fake_converters.make("demo_text", ["txt"], "md"))
     source = tmp_path / "note.txt"
@@ -336,6 +979,7 @@ def test_sinks_render_engine_events(engine, fake_converters, tmp_path) -> None:
     assert "OK" in text and "note.txt" in text and "note.md" in text
     assert "Done: 1" in text
     assert text_sink.batch["done"] == 1
+    assert text_sink.finished.is_set() and json_sink.finished.is_set()
 
     lines = [json.loads(line) for line in json_stream.getvalue().splitlines() if line.strip()]
     kinds = {line["event"] for line in lines}

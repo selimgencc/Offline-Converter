@@ -17,6 +17,16 @@ from typing import Any, Literal
 
 log = logging.getLogger("offconv.options")
 
+#: Separates the reason a value was rejected from the fallback that was applied instead, so a
+#: caller that refuses to run (the CLI validates what the user typed) can report the reason alone
+#: instead of promising a default it never uses.  Use :func:`reason_of` rather than splitting here.
+FALLBACK_SEPARATOR = "; using default "
+
+
+def reason_of(message: str) -> str:
+    """The reason part of a :meth:`OptionsSchema.check` warning, without the fallback clause."""
+    return message.split(FALLBACK_SEPARATOR, 1)[0]
+
 OptionType = Literal["int", "float", "bool", "str", "choice", "multichoice",
                      "path", "dir", "color", "pages", "size", "encoding"]
 
@@ -147,7 +157,8 @@ class OptionsSchema:
             log.warning("%s", warning)
         return result
 
-    def check(self, values: Mapping[str, Any] | None, *, strict: bool = False) -> tuple[dict[str, Any], list[str]]:
+    def check(self, values: Mapping[str, Any] | None, *,
+              strict: bool = False) -> tuple[dict[str, Any], list[str]]:
         """Like :meth:`validate` but returns the warnings instead of logging them."""
         values = dict(values or {})
         warnings: list[str] = []
@@ -165,10 +176,10 @@ class OptionsSchema:
             try:
                 result[spec.key] = coerce(spec, values[spec.key])
             except (ValueError, TypeError) as exc:
-                msg = f"option {spec.key!r}: {exc}; using default {spec.default!r}"
+                reason = f"option {spec.key!r}: {exc}"
                 if strict:
-                    raise OptionError(msg) from exc
-                warnings.append(msg)
+                    raise OptionError(reason) from exc
+                warnings.append(f"{reason}{FALLBACK_SEPARATOR}{spec.default!r}")
                 result[spec.key] = _copy_value(spec.default)
         return result, warnings
 

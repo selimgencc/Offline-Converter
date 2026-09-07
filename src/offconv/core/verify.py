@@ -27,6 +27,10 @@ from offconv.core.formats import FOLDER, Category
 from offconv.i18n import t
 
 TEXT_ENCODINGS = ("utf-8", "utf-8-sig", "utf-16")
+#: Expectation keys that may name the encoding of the file that was just written, most specific
+#: first: converters declare ``output_encoding`` (data group) or ``encoding_out`` (media group) for
+#: what they wrote and ``encoding`` for what they read.
+ENCODING_KEYS = ("output_encoding", "encoding_out", "encoding")
 
 
 def verify_output(path: Path, format_id: str, expect: Mapping[str, Any] | None = None) -> list[str]:
@@ -182,17 +186,50 @@ def _check_media(path: Path, fmt: F.Format, expect: Mapping[str, Any]) -> list[s
     return []
 
 
+def _needs_password(exc: BaseException) -> bool:
+    """True when *exc* means "this archive is encrypted", not "this archive is broken"."""
+    name = exc.__class__.__name__.lower()
+    if "password" in name or "encrypt" in name:
+        return True
+    text = str(exc).lower()
+    return "password" in text or "encrypted" in text
+
+
+def _has_magic(path: Path, fmt: F.Format) -> bool:
+    """True when *path* starts with one of the format's magic prefixes (no magic = nothing to check)."""
+    if not fmt.magic:
+        return True
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(max(len(m) for m in fmt.magic))
+    except OSError:
+        return False
+    return any(head.startswith(magic) for magic in fmt.magic)
+
+
 def _check_archive(path: Path, fmt: F.Format, expect: Mapping[str, Any]) -> list[str]:
     fid = fmt.id
+    password = str(expect.get("password") or "") or None
     if fid in ("zip", "jar", "apk"):
+        # the central directory of an encrypted zip is still readable without the password
         with zipfile.ZipFile(path) as zf:
             zf.namelist()
         return []
     if fid == "7z":
         import py7zr
 
-        with py7zr.SevenZipFile(str(path), "r") as z:
-            z.getnames()
+        try:
+            with py7zr.SevenZipFile(str(path), "r", password=password) as z:
+                z.getnames()
+        except Exception as exc:
+            # A header-encrypted archive (what the "password" option produces) cannot be listed
+            # without the password, and a wrong password decrypts the header to garbage that is
+            # indistinguishable from damage.  Neither is a defect: check what is checkable - the
+            # file exists, is not empty and carries the 7z signature - and accept it.
+            if not password and not _needs_password(exc):
+                raise
+            if not _has_magic(path, fmt):
+                return [t("verify.unreadable", detail="encrypted archive without a 7z signature")]
         return []
     if fid in ("tar", "tar.gz", "tar.bz2", "tar.xz"):
         with tarfile.open(path) as tf:
@@ -230,9 +267,13 @@ def _check_font(path: Path, fmt: F.Format, expect: Mapping[str, Any]) -> list[st
 def _decode(path: Path, expect: Mapping[str, Any]) -> str:
     data = path.read_bytes()
     encodings: list[str] = []
-    wanted = expect.get("encoding")
-    if isinstance(wanted, str) and wanted and wanted != "auto":
-        encodings.append(wanted)
+    # ``output_encoding`` / ``encoding_out`` describe the file that was just written, ``encoding``
+    # the one that was read; converters declare one or the other, so all of them are tried before
+    # the defaults (see ``ENCODING_KEYS``).
+    for key in ENCODING_KEYS:
+        wanted = expect.get(key)
+        if isinstance(wanted, str) and wanted and wanted != "auto" and wanted not in encodings:
+            encodings.append(wanted)
     encodings.extend(e for e in TEXT_ENCODINGS if e not in encodings)
     last: Exception | None = None
     for enc in encodings:

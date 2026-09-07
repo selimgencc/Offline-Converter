@@ -401,6 +401,10 @@ class ConversionEngine:
                   target=target, op=op, route=route, options={}, output_policy=policy,
                   preset_id=preset.id if preset else None, planned_outputs=[], queued_at=time.time())
         job.seq = self._next_seq()
+        # Measured at submit time, not when the job starts: the queue shows the batch size before
+        # anything runs, and the status bar sums it.  It is refreshed in _run_unit in case the file
+        # changed between queueing and conversion.
+        job.size_in = sum(_size(p) for p in inputs)
         job.input_roots = list(roots)
         job.input_routes = list(input_routes)
         job.input_current = list(inputs)
@@ -1032,30 +1036,38 @@ class ConversionEngine:
             raise errors.verify_failed(t("verify.no_output"))
         expect = dict(result.info)
         if plan.arity is Arity.ONE_TO_MANY:
+            # The per-file checks need the options the converter actually used (the output encoding
+            # of a per-sheet CSV, for example); what the converter reports in ``info`` still wins.
+            expect = {**job.options.get(job.route.last.converter_id, {}), **result.info}
             final_dir = plan.directory or plan.primary
             temp_dir = naming.temp_dir_sibling(final_dir, job.id)
             Path(paths.fs_path(temp_dir)).mkdir(parents=True, exist_ok=True)
-            staged: list[Path] = []
+            # (staged path, path relative to temp_dir): an extracted archive keeps its sub-folders,
+            # so the relative path - never just the file name - decides where a file lands.
+            staged: list[tuple[Path, Path]] = []
             for src in produced:
                 plain_src = _plain(src)
-                if not _same_path(plain_src.parent, temp_dir):
-                    dest = temp_dir / plain_src.name
-                    shutil.move(paths.fs_path(src), paths.fs_path(dest))
-                    staged.append(dest)
-                else:
-                    staged.append(plain_src)
+                rel = _relative_within(plain_src, temp_dir)
+                if rel is not None:
+                    staged.append((plain_src, rel))
+                    continue
+                rel = Path(plain_src.name)          # produced elsewhere: only the name survives
+                dest = temp_dir / rel
+                Path(paths.fs_path(dest.parent)).mkdir(parents=True, exist_ok=True)
+                shutil.move(paths.fs_path(src), paths.fs_path(dest))
+                staged.append((dest, rel))
             if job.target != FOLDER:
-                for path in staged:
-                    problems = verify_output(path, job.target, {})
+                for path, _rel in staged:
+                    problems = verify_output(path, job.target, expect)
                     if problems:
                         raise errors.verify_failed("; ".join(problems), detail=str(path))
             Path(paths.fs_path(final_dir.parent)).mkdir(parents=True, exist_ok=True)
             if not Path(paths.fs_path(final_dir)).exists():
                 Path(paths.fs_path(temp_dir)).replace(paths.fs_path(final_dir))
-                return [final_dir / _relative(p, temp_dir) for p in staged]
+                return [final_dir / rel for _path, rel in staged]
             outputs: list[Path] = []
-            for path in staged:
-                dest = final_dir / _relative(path, temp_dir)
+            for path, rel in staged:
+                dest = final_dir / rel
                 Path(paths.fs_path(dest.parent)).mkdir(parents=True, exist_ok=True)
                 Path(paths.fs_path(path)).replace(paths.fs_path(dest))
                 outputs.append(dest)
@@ -1164,8 +1176,14 @@ def _same_path(a: Path, b: Path) -> bool:
     return os.path.normcase(str(_plain(a))) == os.path.normcase(str(_plain(b)))
 
 
-def _relative(path: Path, base: Path) -> Path:
-    return _plain(path).relative_to(_plain(base))
+def _relative_within(path: Path, base: Path) -> Path | None:
+    """*path* relative to *base* when it lies inside it (case-insensitively), else ``None``."""
+    plain, root = _plain(path), _plain(base)
+    parts = [os.path.normcase(part) for part in plain.parts]
+    anchor = [os.path.normcase(part) for part in root.parts]
+    if len(parts) <= len(anchor) or parts[:len(anchor)] != anchor:
+        return None
+    return Path(*plain.parts[len(anchor):])
 
 
 __all__ = ["ConversionEngine", "Converter", "JobSnapshot", "sweep_stale_temps"]

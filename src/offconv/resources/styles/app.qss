@@ -1,0 +1,119 @@
+/* Token-driven stylesheet for the custom widgets only (Section 6.9).
+ *
+ * `{token}` placeholders are expanded by offconv.gui.theme.ThemeManager.stylesheet();
+ * CSS blocks are untouched because the pattern only matches `{word}`.
+ * Every rule is scoped by objectName so the native windows11 style keeps
+ * painting the standard controls.
+ */
+
+QWidget#dropZone {
+  background: {surface};
+  border: 2px dashed {border};
+  border-radius: 10px;
+}
+
+QLabel#dropZoneTitle {
+  color: {text};
+  font-size: 16pt;
+}
+
+QLabel#dropZoneSubtitle,
+QLabel#queueHint,
+QLabel#statusCounts,
+QLabel#groupRoute {
+  color: {muted};
+}
+
+QLabel#dropOverlay {
+  background: {accent};
+  color: {accent_text};
+  border-radius: 8px;
+  padding: 12px 18px;
+  font-size: 14pt;
+}
+
+QFrame#groupHeader {
+  background: {surface2};
+  border: none;
+  border-bottom: 1px solid {border};
+}
+
+QLabel#groupTitle {
+  color: {text};
+  font-weight: 600;
+}
+
+QLabel#chip,
+QLabel#badgeOk {
+  background: {surface2};
+  color: {muted};
+  border: 1px solid {border};
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+QLabel#badgeWarning {
+  background: {surface2};
+  color: {warning};
+  border: 1px solid {warning};
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+QLabel#badgeDanger {
+  background: {surface2};
+  color: {danger};
+  border: 1px solid {danger};
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+QLabel#badgeSuccess {
+  color: {success};
+}
+
+QFrame#banner {
+  background: {surface};
+  border: 1px solid {accent};
+  border-radius: 8px;
+}
+
+QFrame#bannerWarning {
+  background: {surface};
+  border: 1px solid {warning};
+  border-radius: 8px;
+}
+
+QLabel#bannerText {
+  color: {text};
+}
+
+QToolButton#backendBadge {
+  border: none;
+  color: {muted};
+  padding: 0 4px;
+}
+
+QToolButton#backendBadge[available="true"] {
+  color: {success};
+}
+
+QToolButton#presetTile,
+QToolButton#quickTool {
+  background: {surface};
+  border: 1px solid {border};
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: {text};
+}
+
+QToolButton#presetTile:hover,
+QToolButton#quickTool:hover {
+  border-color: {accent};
+}
+
+QPlainTextEdit#logView {
+  background: {surface};
+  color: {text};
+  border: 1px solid {border};
+}

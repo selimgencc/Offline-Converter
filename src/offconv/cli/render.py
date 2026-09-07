@@ -6,11 +6,14 @@ Two event sinks are provided for :class:`offconv.core.engine.ConversionEngine`:
   ``OK name -> output (1.2 s)`` / ``FAIL name: message (hint)`` line;
 * :class:`JsonSink` - one JSON object per line mirroring ``JobEvent`` (Section 7).
 
-Neither sink touches the engine; both are safe to call from any thread (they serialize on a lock).
+Both sinks expose ``finished``, a :class:`threading.Event` set when ``batch_done`` arrives, so the
+CLI can block on the batch instead of polling the engine; ``wait()`` wraps it.  Neither sink touches
+the engine and both are safe to call from any thread (they serialize on a lock).
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -24,6 +27,30 @@ from offconv.i18n import t
 OK_MARK = "OK"
 FAIL_MARK = "FAIL"
 SKIP_MARK = "SKIP"
+#: How many output names a result line prints before it collapses the rest into "(+N)".
+MAX_LISTED_OUTPUTS = 3
+
+#: ANSI colour per result mark; only used when the stream is a TTY (Section 7: no colours otherwise).
+COLORS: dict[str, str] = {OK_MARK: "32", FAIL_MARK: "31", SKIP_MARK: "33"}
+RESET = "\033[0m"
+
+
+def supports_color(stream: IO[str]) -> bool:
+    """True when *stream* is an interactive terminal and ``NO_COLOR`` is not set."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    try:
+        return bool(stream.isatty())
+    except Exception:
+        return False
+
+
+def colorize(text: str, mark: str, *, enabled: bool) -> str:
+    """Wrap *text* in the ANSI colour of *mark* when *enabled*."""
+    code = COLORS.get(mark)
+    if not enabled or not code:
+        return text
+    return f"\033[{code}m{text}{RESET}"
 
 
 # --------------------------------------------------------------------------- #
@@ -68,6 +95,16 @@ def table(rows: Sequence[Sequence[Any]], headers: Sequence[str] = (), *, gap: st
         lines.append(gap.join("-" * widths[i] for i in range(width)).rstrip())
     lines.extend(gap.join(row[i].ljust(widths[i]) for i in range(width)).rstrip() for row in data)
     return "\n".join(lines)
+
+
+def output_summary(outputs: Sequence[Path], limit: int = MAX_LISTED_OUTPUTS) -> str:
+    """``"a.png, b.png, c.png (+65)"`` - a ONE_TO_MANY job must not print 68 file names."""
+    names = [Path(p).name for p in outputs]
+    if not names:
+        return "-"
+    if len(names) <= limit:
+        return ", ".join(names)
+    return ", ".join(names[:limit]) + f" (+{len(names) - limit})"
 
 
 def markdown_table(rows: Sequence[Sequence[Any]], headers: Sequence[str]) -> str:
@@ -117,32 +154,53 @@ class JsonSink:
         self.stream = stream if stream is not None else sys.stdout
         self._lock = threading.Lock()
         self.batch: dict[str, Any] = {}
+        self.finished = threading.Event()
 
     def __call__(self, event: JobEvent) -> None:
-        data = event_to_dict(event)
         if event.kind == "batch_done":
             self.batch = dict(event.payload or {})
-        line = json.dumps(data, ensure_ascii=False, default=str)
+        self.emit(event_to_dict(event))
+        if event.kind == "batch_done":
+            self.finished.set()
+
+    def emit(self, payload: dict[str, Any]) -> None:
+        """Write one JSON object on its own line (also used for the ``--dry-run`` plan)."""
+        line = json.dumps(payload, ensure_ascii=False, default=str)
         with self._lock:
             self.stream.write(line + "\n")
             self.stream.flush()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Block until ``batch_done`` arrived (or *timeout*)."""
+        return self.finished.wait(timeout)
 
 
 class TextSink:
     """Human-readable progress: a ``\\r`` percentage line per running job, then a result line."""
 
     def __init__(self, stream: IO[str] | None = None, *, quiet: bool = False,
-                 show_progress: bool | None = None) -> None:
+                 show_progress: bool | None = None, color: bool | None = None) -> None:
         self.stream = stream if stream is not None else sys.stdout
         self.quiet = quiet
         self.batch: dict[str, Any] = {}
         self.results: list[JobSnapshot] = []
+        self.finished = threading.Event()
         self._lock = threading.Lock()
         self._started: dict[str, float] = {}
         self._open_line = False
         if show_progress is None:
             show_progress = bool(getattr(self.stream, "isatty", lambda: False)()) and not quiet
         self.show_progress = show_progress
+        self.color = supports_color(self.stream) if color is None else bool(color)
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Block until ``batch_done`` arrived (or *timeout*)."""
+        return self.finished.wait(timeout)
+
+    def write(self, text: str) -> None:
+        """Print one line, clearing a pending ``\\r`` progress line first."""
+        with self._lock:
+            self._write(text)
 
     # ---------------------------------------------------------------- write
     def _write(self, text: str, *, newline: bool = True) -> None:
@@ -164,6 +222,7 @@ class TextSink:
             self.batch = dict(event.payload or {})
             if not self.quiet:
                 self._write(self.summary_line(self.batch))
+            self.finished.set()
             return
         if snapshot is None:
             return
@@ -189,16 +248,19 @@ class TextSink:
         elif started:
             elapsed = f" ({human_duration(time.monotonic() - started)})"
         if snapshot.state is JobState.DONE:
-            outputs = ", ".join(Path(p).name for p in snapshot.outputs) or "-"
-            return f"{OK_MARK}   {snapshot.display_name} -> {outputs}{elapsed}"
+            return (f"{self._mark(OK_MARK)}   {snapshot.display_name} -> "
+                    f"{output_summary(snapshot.outputs)}{elapsed}")
         if snapshot.state is JobState.SKIPPED:
-            return f"{SKIP_MARK} {snapshot.display_name}: {snapshot.message}"
+            return f"{self._mark(SKIP_MARK)} {snapshot.display_name}: {snapshot.message}"
         if snapshot.state is JobState.CANCELLED:
-            return f"{SKIP_MARK} {snapshot.display_name}: {t('job.state.cancelled')}"
+            return f"{self._mark(SKIP_MARK)} {snapshot.display_name}: {t('job.state.cancelled')}"
         error = snapshot.error
         message = error.message if error else snapshot.message
         hint = f" ({error.hint})" if error and error.hint else ""
-        return f"{FAIL_MARK} {snapshot.display_name}: {message}{hint}"
+        return f"{self._mark(FAIL_MARK)} {snapshot.display_name}: {message}{hint}"
+
+    def _mark(self, mark: str) -> str:
+        return colorize(mark, mark, enabled=self.color)
 
     def summary_line(self, payload: dict[str, Any]) -> str:
         return t("cli.summary", done=int(payload.get("done", 0)), failed=int(payload.get("failed", 0)),
