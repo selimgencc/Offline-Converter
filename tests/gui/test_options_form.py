@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QLineEdit,
@@ -15,6 +14,7 @@ from PySide6.QtWidgets import (
 from offconv import i18n
 from offconv.core.options import OptionSpec, OptionsSchema
 from offconv.gui.widgets.options_form import OptionsForm
+from offconv.gui.widgets.ui_kit import EmptyState, SegmentedControl, ToggleSwitch
 
 pytestmark = pytest.mark.gui
 
@@ -70,8 +70,9 @@ def test_every_option_type_gets_its_own_editor(form):
     """The Section 6.3 table, asserted widget by widget."""
     assert form.editor("quality").findChild(QSpinBox) is not None
     assert form.editor("percent").findChild(QDoubleSpinBox) is not None
-    assert isinstance(form.editor("keep_metadata"), QCheckBox)
-    assert form.editor("mode").findChildren(QComboBox) == []          # <= 4 choices -> radio row
+    assert isinstance(form.editor("keep_metadata"), ToggleSwitch)
+    assert isinstance(form.editor("mode"), SegmentedControl)          # <= 4 short choices -> segments
+    assert form.editor("mode").findChildren(QComboBox) == []
     assert len(form._fields["mode"].radios) == 2
     assert isinstance(form.editor("level"), QComboBox)                # 5 choices -> combo
     assert isinstance(form.editor("channels"), QListWidget)
@@ -110,7 +111,8 @@ def test_a_schema_without_options_says_so(qtbot):
     qtbot.addWidget(form)
     form.set_schema(OptionsSchema(()), {})
     assert form.values() == {}
-    assert form._empty.isVisibleTo(form)
+    assert isinstance(form._empty, EmptyState) and form._empty.isVisibleTo(form)
+    assert not form._buttons.isVisibleTo(form)                       # nothing to reset or save
 
 
 def test_basic_is_shown_and_advanced_starts_collapsed(form):
@@ -211,8 +213,10 @@ def test_a_bad_page_range_is_rejected_and_marked(form):
 
     edit.setText("banana")
     assert not form.is_valid()
-    assert "border" in edit.styleSheet()
+    assert edit.property("invalid") is True
     assert edit.toolTip() == i18n.t("forms.pages_invalid")
+    help_label = form._fields["pages"].help_label
+    assert help_label.text() == i18n.t("forms.pages_invalid") and help_label.property("role") == "error"
     assert form.values()["pages"] == "1-3"          # the last good value is kept
 
 
@@ -222,7 +226,8 @@ def test_fixing_the_page_range_clears_the_error(form, qtbot):
     with qtbot.waitSignal(form.valuesChanged, timeout=1000) as blocker:
         form.editor("pages").setText("2-4,9")
     assert form.is_valid()
-    assert form.editor("pages").styleSheet() == ""
+    assert form.editor("pages").property("invalid") is False
+    assert form._fields["pages"].help_label.property("role") == "caption"
     assert blocker.args[0]["pages"] == "2-4,9"
 
 
@@ -259,5 +264,42 @@ def test_retranslate_switches_the_labels_without_emitting(form, qtbot):
     form.retranslate()
 
 
-def test_the_unit_is_shown_next_to_the_label(form):
-    assert "%" in form._fields["quality"].label.text()
+def test_the_unit_is_shown_once(form):
+    """Spin boxes carry the unit as a suffix, so the label does not repeat it."""
+    assert form._fields["quality"].spin.suffix() == "%"
+    assert "%" not in form._fields["quality"].label.text()
+
+
+def test_every_option_shows_its_help_text_under_the_row(form):
+    help_label = form._fields["quality"].help_label
+    assert help_label.text() == i18n.t("opt.quality.help")
+    assert help_label.isVisibleTo(form.row("quality"))
+    # an option without a help string gets no empty caption line
+    assert not form._fields["keep_metadata"].help_label.isVisibleTo(form.row("keep_metadata"))
+
+
+def test_long_choices_fall_back_to_a_combo(qtbot):
+    long = OptionsSchema([OptionSpec("layout", "choice", "a", "opt.mode", choices=(
+        ("a", "opt.channels.mono"), ("b", "opt.level.lossless"), ("c", "opt.level.ebook"),
+        ("d", "Bu çok uzun bir seçenek metnidir ve sığmaz"),))])
+    form = OptionsForm()
+    qtbot.addWidget(form)
+    form.set_schema(long, {})
+    assert isinstance(form.editor("layout"), QComboBox)
+
+
+def test_only_small_ranges_get_a_slider(qtbot):
+    schema = OptionsSchema([OptionSpec("crf", "int", 23, "opt.crf", min=0, max=51),
+                            OptionSpec("width", "int", 0, "opt.width", min=0, max=30000, unit="px")])
+    form = OptionsForm()
+    qtbot.addWidget(form)
+    form.set_schema(schema, {})
+    assert form._fields["crf"].slider is not None
+    assert form._fields["width"].slider is None and form._fields["width"].spin.suffix() == " px"
+
+
+def test_the_heading_is_opt_in(form):
+    assert not form._heading.isVisibleTo(form)
+    form.set_heading_visible(True)
+    assert form._heading.isVisibleTo(form)
+    assert form._heading.title_label.text() == i18n.t("forms.options.title")
