@@ -38,13 +38,13 @@ class QuickTool:
 
 
 QUICK_TOOLS: tuple[QuickTool, ...] = (
-    QuickTool("merge_pdf", "gui.tool.merge_pdf", "file", "pdf", "merge", combine=True),
-    QuickTool("images_pdf", "gui.tool.images_pdf", "file", "pdf", None, combine=True),
-    QuickTool("compress_pdf", "gui.tool.compress_pdf", "file", "pdf", "compress"),
-    QuickTool("compress_video", "gui.tool.compress_video", "file", "mp4"),
-    QuickTool("extract_audio", "gui.tool.extract_audio", "file", "mp3"),
-    QuickTool("extract_archive", "gui.tool.extract_archive", "folder", "folder", "extract"),
-    QuickTool("zip_files", "gui.tool.zip_files", "folder", "zip", "compress", combine=True),
+    QuickTool("merge_pdf", "gui.tool.merge_pdf", "merge", "pdf", "merge", combine=True),
+    QuickTool("images_pdf", "gui.tool.images_pdf", "image", "pdf", None, combine=True),
+    QuickTool("compress_pdf", "gui.tool.compress_pdf", "shrink", "pdf", "compress"),
+    QuickTool("compress_video", "gui.tool.compress_video", "video", "mp4"),
+    QuickTool("extract_audio", "gui.tool.extract_audio", "music", "mp3"),
+    QuickTool("extract_archive", "gui.tool.extract_archive", "open-folder", "folder", "extract"),
+    QuickTool("zip_files", "gui.tool.zip_files", "archive", "zip", "compress", combine=True),
 )
 QUICK_TOOLS_BY_KEY = {tool.key: tool for tool in QUICK_TOOLS}
 
@@ -73,7 +73,7 @@ class PresetTile(QToolButton):
         self.preset_id = preset_id
         self.setText(label)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.setIcon(theme.icon("start", "accent", self.fontMetrics().height()))
+        theme.set_icon(self, "play", "accent", self.fontMetrics().height())
         self.setAcceptDrops(True)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
 
@@ -144,7 +144,7 @@ class DropZone(QFrame):
             button = QToolButton(self)
             button.setObjectName("quickTool")
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            button.setIcon(theme.icon(tool.icon, "muted", unit))
+            theme.set_icon(button, tool.icon, "muted", unit)
             button.clicked.connect(lambda _checked=False, key=tool.key: self.quickToolTriggered.emit(key))
             self._tools_row.addWidget(button)
             self._tool_buttons[tool.key] = button

@@ -117,10 +117,17 @@ class NameDelegate(QStyledItemDelegate):
         super().initStyleOption(option, index)
         snapshot = index.data(Roles.JOB)
         if isinstance(snapshot, JobSnapshot):
-            option.icon = theme.icon("file", "muted", option.fontMetrics.height())
+            option.icon = theme.file_badge_icon(snapshot.source_format, option.fontMetrics.height())
             option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
             if QueueModel.has_mismatch(snapshot):
                 option.text = f"⚠ {t('gui.mismatch')} · {option.text}"
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        size = super().sizeHint(option, index)
+        if index.data(Roles.IS_GROUP):
+            # The embedded GroupHeader (badge, title, target combo) needs a taller row.
+            return QSize(size.width(), max(size.height(), option.fontMetrics.height() * 2 + 8))
+        return size
 
 
 class QueueView(QTreeView):

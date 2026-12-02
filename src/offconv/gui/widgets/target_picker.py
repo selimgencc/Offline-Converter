@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QComboBox, QCompleter, QHBoxLayout, QStyle, QWidge
 from offconv.core import formats as F
 from offconv.core.formats import CATEGORY_ORDER
 from offconv.core.routes import TargetInfo
+from offconv.gui import theme
 from offconv.i18n import has_key, t
 
 log = logging.getLogger("offconv.gui.target_picker")
@@ -224,6 +225,7 @@ class TargetPicker(QWidget):
         item.setData(KIND_ENTRY, _ROLE_KIND)
         item.setData(index, _ROLE_INDEX)
         item.setToolTip(target_tooltip(info))
+        item.setIcon(theme.file_badge_icon(info.target, 16))
         if greyed:
             item.setForeground(QBrush(self.palette().color(QPalette.ColorGroup.Disabled,
                                                            QPalette.ColorRole.Text)))

@@ -55,7 +55,7 @@ class SimpleTargetPicker(QWidget):
         for info in self._targets:
             # Short in the closed combo, the full label in the tooltip: ``info.label`` can be
             # "PDF - slayt, dinleyici notu veya not sayfası", which no group header can show.
-            self._combo.addItem(_short_text(info), (info.target, info.op))
+            self._combo.addItem(theme.file_badge_icon(info.target, 16), _short_text(info), (info.target, info.op))
             row = self._combo.count() - 1
             tip = _entry_text(info)
             if not info.available:
@@ -182,7 +182,7 @@ class GroupHeader(QFrame):
             self._title.setText("")
             return
         self._title.setText(t("gui.group.label", label=t(self._category.label_key), count=self._count))
-        self._icon.setPixmap(theme.manager().pixmap("file", "muted", self._icon_size()))
+        self._icon.setPixmap(theme.file_badge(self._category, self._icon_size()))
 
     def _icon_size(self) -> int:
         return max(12, self.fontMetrics().height())

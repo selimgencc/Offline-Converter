@@ -337,6 +337,27 @@ def test_switching_the_theme_updates_the_tokens_and_the_settings(window):
     assert window.cycle_theme() == "dark"
 
 
+def test_toolbar_icons_are_retinted_for_the_dark_theme(window):
+    """v2.0 bug: the toolbar icons stayed black on the dark toolbar."""
+    from offconv.gui import theme
+
+    def opaque_colours(action):
+        image = action.icon().pixmap(18, 18).toImage()
+        return {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())
+                if image.pixelColor(x, y).alpha() == 255}
+
+    window.set_theme("light")
+    assert theme.LIGHT.text in opaque_colours(window.act_settings)
+    window.set_theme("dark")
+    dark = opaque_colours(window.act_settings)
+    assert theme.DARK.text in dark and theme.LIGHT.text not in dark
+    assert theme.DARK.text in opaque_colours(window.act_add_files)
+    # The theme action shows the mode it is in.
+    assert window.act_theme.property(theme.ICON_PROPERTY).startswith("moon|")
+    window.set_theme("light")
+    assert window.act_theme.property(theme.ICON_PROPERTY).startswith("sun|")
+
+
 def _header(window, section: int = 0) -> str:
     from PySide6.QtCore import Qt
 

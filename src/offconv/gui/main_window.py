@@ -67,6 +67,9 @@ log = logging.getLogger("offconv.gui.main_window")
 DEFAULT_SIZE = QSize(1180, 720)
 MINIMUM_SIZE = QSize(940, 600)
 REFRESH_MS = 250
+#: Toolbar/action icon size (px) and the icon the theme action shows per mode.
+TOOLBAR_ICON = 18
+THEME_ICONS: dict[str, str] = {"system": "auto", "light": "sun", "dark": "moon"}
 
 # Dialog contract of the other GUI half: ``open(parent, session, **kw)``.
 DIALOG_CLASSES: dict[str, tuple[str, str]] = {
@@ -242,13 +245,13 @@ class MainWindow(QMainWindow):
             if shortcut is not None:
                 action.setShortcut(QKeySequence(shortcut))
             if icon:
-                action.setIcon(theme.icon(icon))
+                theme.set_icon(action, icon, "text", TOOLBAR_ICON)
             action.setCheckable(checkable)
             self.addAction(action)
             return action
 
-        self.act_add_files = make("addFiles", "gui.action.add_files", QKeySequence.StandardKey.Open, "add")
-        self.act_add_folder = make("addFolder", "gui.action.add_folder", "Ctrl+Shift+O", "folder")
+        self.act_add_files = make("addFiles", "gui.action.add_files", QKeySequence.StandardKey.Open, "add-file")
+        self.act_add_folder = make("addFolder", "gui.action.add_folder", "Ctrl+Shift+O", "add-folder")
         self.act_paste = make("paste", "gui.action.paste", QKeySequence.StandardKey.Paste)
         self.act_exit = make("exit", "gui.action.exit", "Alt+F4")
         self.act_remove = make("remove", "gui.action.remove", QKeySequence.StandardKey.Delete, "remove")
@@ -263,10 +266,10 @@ class MainWindow(QMainWindow):
         self.act_pause = make("pause", "gui.action.pause", icon="pause", checkable=True)
         self.act_pdf_tools = make("pdfTools", "gui.action.pdf_tools")
         self.act_pdf_tools.setEnabled(False)          # v2.1
-        self.act_backends = make("backends", "gui.action.backends")
-        self.act_presets = make("presets", "gui.action.presets")
+        self.act_backends = make("backends", "gui.action.backends", icon="package")
+        self.act_presets = make("presets", "gui.action.presets", icon="layers")
         self.act_formats = make("formats", "gui.action.formats", "F1", "help")
-        self.act_history = make("history", "gui.action.history", "Ctrl+H")
+        self.act_history = make("history", "gui.action.history", "Ctrl+H", "history")
         self.act_settings = make("settings", "gui.action.settings", "Ctrl+,", "settings")
         self.act_open_output = make("openOutput", "gui.action.open_output", "Ctrl+Shift+E", "open")
         self.act_open_config = make("openConfig", "gui.action.open_config")
@@ -274,9 +277,10 @@ class MainWindow(QMainWindow):
                                      checkable=True)
         self.act_options_pane.setChecked(True)
         self.act_log = make("log", "gui.action.log", "Ctrl+`", "log", checkable=True)
-        self.act_theme = make("theme", "gui.action.theme", icon="theme")
+        self.act_theme = make("theme", "gui.action.theme",
+                              icon=THEME_ICONS.get(getattr(self.theme, "mode", "system"), "auto"))
         self.act_shortcuts = make("shortcuts", "gui.action.shortcuts")
-        self.act_about = make("about", "gui.action.about")
+        self.act_about = make("about", "gui.action.about", icon="info")
         self.act_everything_pdf = make("everythingPdf", "gui.action.everything_pdf", "Alt+P")
         self.act_copy_error = make("copyError", "gui.ctx.copy_error", "Ctrl+Shift+C")
 
@@ -506,6 +510,7 @@ class MainWindow(QMainWindow):
         self.toolbar.setObjectName("mainToolbar")
         self.toolbar.setMovable(False)
         self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.toolbar.setIconSize(QSize(TOOLBAR_ICON, TOOLBAR_ICON))
         self.act_add_files.setIconText(t("gui.toolbar.add_files"))
         self.act_add_folder.setIconText(t("gui.toolbar.add_folder"))
         self.act_settings.setIconText(t("gui.toolbar.settings"))
@@ -1431,14 +1436,14 @@ class MainWindow(QMainWindow):
         action = self.theme_actions.get(self.theme.mode)
         if action is not None and not action.isChecked():
             action.setChecked(True)
+        theme.set_icon(self.act_theme, THEME_ICONS.get(self.theme.mode, "auto"), "text", TOOLBAR_ICON)
 
     def cycle_theme(self) -> str:
         self.set_theme(self.theme.next_mode())
         return self.theme.mode
 
     def _on_theme_changed(self) -> None:
-        if self.theme.dark:
-            theme.dark_title_bar(self)
+        theme.dark_title_bar(self, self.theme.dark)
         self.view.viewport().update()
         self._refresh_backends()
 

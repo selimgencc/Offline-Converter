@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from offconv.core import formats as F
 from offconv.core.formats import CATEGORY_ORDER
 from offconv.core.routes import TargetInfo
+from offconv.gui import theme
 from offconv.gui.dialogs._base import FormsDialog
 from offconv.gui.widgets.target_picker import unavailable_reason
 from offconv.i18n import t
@@ -54,7 +55,7 @@ class FormatsDialog(FormsDialog):
         self._source = QComboBox(self)
         for category in CATEGORY_ORDER:
             for fmt in F.formats_in(category):
-                self._source.addItem("", userData=fmt.id)
+                self._source.addItem(theme.file_badge_icon(fmt.id, 16), "", userData=fmt.id)
         self._source.currentIndexChanged.connect(lambda _index: self.reload())
         self._drop_hint = QLabel(self)
         self._drop_hint.setEnabled(False)
