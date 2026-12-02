@@ -146,3 +146,86 @@ debugging.
 - Full test suite and ruff pass; GUI tests updated where structure changed (keep objectNames that
   tests use, or update the tests deliberately).
 - No new runtime dependency; icons/illustrations are bundled SVG/QPainter (offline).
+
+## 7. Building blocks (phase 1 foundation)
+
+Everything below exists on `main` after phase 1; phase 2 screens are built **only** from these, so
+both themes stay consistent. Gallery of all of it: `scripts/screenshots.py <dir>` writes
+`2x_gallery_light.png` / `2x_gallery_dark.png`.
+
+### 7.1 Theme API (`offconv.gui.theme`)
+
+| Call | Use |
+|---|---|
+| `theme.tokens()` / `theme.color("muted")` | colours of the active theme (section 2 names; `color()` also takes `"#rrggbb"`) |
+| `theme.set_icon(obj, name, token="text", size=16)` | icon on a QAction / button (or pixmap on a QLabel) that **re-tints on every theme change**; `name=""` clears it. Prefer it to `obj.setIcon(theme.icon(...))`, which does not follow theme switches |
+| `theme.icon(name, token, size)` / `theme.manager().pixmap(...)` | one-off tinted QIcon/QPixmap (menus built on demand, delegates) |
+| `theme.category_color(x)` / `theme.category_soft(x)` | file-type colour (12 % on surface for soft); `x` = `Category`, category value, format id, extension; folders/unknown -> `NEUTRAL_COLOR` |
+| `theme.file_badge(x, size)` / `theme.file_badge_icon(x, size)` | rounded square in the type colour: a format id shows its extension (3 chars below 20 px, else up to 4), a `Category` shows its glyph, `"folder"` a folder. Cached; same in both themes |
+| `theme.mix(a, b, t)`, `theme.with_alpha(c, a)`, `theme.soft(c, amount, on="surface")` | colour helpers for custom painting |
+| `theme.set_property(w, name, value)` / `theme.restyle(w)` | change a dynamic property **and re-polish** (QSS property selectors are evaluated only on polish) |
+| `theme.app_font(pt)` | Segoe UI Variable Text -> Segoe UI; the app font is 10 pt |
+
+Icons (`offconv.gui.icon_set`, Lucide paths, 24 px grid, 2 px stroke): `add-file add-folder file
+file-text files folder open-folder archive image music video presentation sheet book captions braces
+type play stop pause convert retry trash copy save pencil upload download external search filter
+plus minus x check shrink chevron-down/up/left/right arrow-right more settings sliders sun moon auto
+monitor help info history log terminal package layers globe star pin sparkles keyboard check-circle
+x-circle alert-triangle clock ban loader app`. v2.0 names stay as aliases (`add start cancel remove
+open error warning done theme`), plus `theme-system/-light/-dark preset drop close backends presets
+options language merge compress queued running cancelled`. A file `resources/icons/<name>.svg`
+overrides a bundled icon.
+
+### 7.2 Stylesheet conventions (`resources/styles/app.qss`, Fusion)
+
+Set these with `theme.set_property` (or before the widget is first shown):
+
+| Property | Values | Notes |
+|---|---|---|
+| `QPushButton` / `QToolButton` `variant` | `primary` `secondary` `ghost` `danger` | no variant = secondary look for QPushButton, flat for QToolButton |
+| … `scale` | `large` `small` | **not** `size` (that is a QWidget property). The main *Dönüştür* button is `primary` + `large` |
+| `QToolButton` `variant="icon"` | | square ghost icon button (what `IconButton` sets) |
+| `QToolButton` `chip="true"` | | rounded chip (preset chips); checkable -> accent when checked |
+| `QLabel` `role` | `display` (20 pt) `title` (13 pt semibold) `subtitle` `section` (9 pt semibold muted) `caption` (9 pt muted) `muted` `faint` `error` `success` `warning` | Qt QSS has no `text-transform`: upper-case section labels in code if wanted |
+| `QLabel` `pill` | `queued` `running` `done` `error` `cancelled`, or tones `neutral` `accent` `success` `warning` `danger` | job status pills |
+| `QLabel` `chip="category"` + `category=<Category value>` | | soft chip in the file-type colour (rules generated per category) |
+| `QFrame` `role="card"` (or objectName `card`) | + `interactive="true"` (hover), `selected="true"` (accent border + soft fill) | 8 px radius, 1 px border, surface fill |
+| `QFrame` `role="divider"` | | 1 px rule |
+| `QFrame` `role="segmented"` + checkable `QToolButton`s | children get `segment=first/middle/last/only` | use `SegmentedControl` |
+| `QProgressBar` `variant` | `success` `danger` `thin` (6 px; call `setTextVisible(False)`) | default = accent |
+| `QLineEdit` / `QComboBox` / spin boxes `invalid="true"` | | danger border |
+| `QWidget` `role="page"` | | bg-token page background for plain container widgets |
+
+Standard controls need nothing: buttons, tool buttons, line edits, spin boxes, combo boxes + popups,
+check boxes, radios, group boxes (rendered as titled cards), tabs (underline style), sliders,
+progress bars, thin scroll bars, item views/headers (no grid in tables after `style_table`), menus,
+menu bar, tool tips, splitters, status bar, dock titles and dialog button boxes are all covered.
+Geometry: 4 px grid; controls 6 px radius, cards 8 px; inputs ~30 px tall.
+
+`{token}` and `{icon:name:token[:size]}` placeholders are expanded by `ThemeManager.stylesheet()`;
+the icon form writes a tinted PNG (+ `@2x`) to `%TEMP%\offconv-qss` and inserts its path, which is
+how combo arrows, check marks and spin-box arrows follow the theme.
+
+`OFFCONV_STYLE=windows11` (any `QStyleFactory` key) switches back to a native style for debugging;
+the stylesheet still applies.
+
+### 7.3 Widgets (`offconv.gui.widgets.ui_kit`)
+
+| Widget / helper | API |
+|---|---|
+| `Card(title="", subtitle="", parent=None, *, icon="", padding=None)` | `role=card` frame; content goes in `card.body` (QVBoxLayout); `card.header` is a `SectionHeader` (or `None`); top-aligned — call `expand_body()` when the body holds a growing table/list; `set_interactive(bool)`, `set_selected(bool)`, `is_selected()` |
+| `SectionHeader(title, subtitle="", parent=None, *, icon="")` | title (role `title`) + caption; `set_title`, `set_subtitle` (hidden when empty), `add_action(widget)` for buttons on the right |
+| `Pill(text, state="neutral")` | `set_state(state, text=None)`, `state()` |
+| `CategoryChip(text, category)` | `set_category(category_or_format_id)` |
+| `FileBadge(value, size=24)` | `set_format(value, size=None)`, `value()` |
+| `IconButton(icon, tooltip, parent=None, *, token="muted", size=18)` | ghost square button; `set_icon_name(name)`, `icon_name()` |
+| `SegmentedControl()` | `add_segment(text, data=None, icon="") -> QToolButton`, signal `currentChanged(int)`, `current_index()/set_current_index()`, `current_data()/set_current_data()`, `set_texts([...])` (retranslate), `buttons()` |
+| `ToggleSwitch(text="", parent=None, *, checked=False)` | checkable `QAbstractButton` (use `toggled`); animated knob; painted from tokens |
+| `EmptyState(icon, title, text)` | centered icon + title + help line; `set_texts(title, text)` |
+| `Divider()` | 1 px rule |
+| `label(text, role, parent=None, *, wrap=False)` | QLabel with a role |
+| `set_variant(button, variant, scale=None)`, `set_role(label, role)` | property + re-polish |
+| `style_table(view, row_height=36)` | no grid, row selection, 36 px rows, hidden vertical header, left-aligned header, hover |
+| `SPACE` (4), `space(n)`, `RADIUS_CONTROL` (6), `RADIUS_CARD` (8), `ROW_HEIGHT` (36), `PILL_STATES`, `PILL_TONES`, `VARIANTS`, `LABEL_ROLES` | constants |
+
+All of them follow theme switches by themselves (QSS, `set_icon`, or painting from the live tokens).

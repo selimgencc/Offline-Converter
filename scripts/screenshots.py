@@ -1,6 +1,10 @@
 """Screenshot every screen of Offline Converter into <out_dir> (isolated settings).
 
-usage: python scripts/screenshots.py <out_dir> [--lang tr|en]
+usage: python scripts/screenshots.py <out_dir> [--lang tr|en] [--theme light|dark]
+
+The main window is shot in light and dark; ``--theme`` picks the theme of the dialog shots.
+``2x_gallery_<theme>.png`` shows every standard control and the ui_kit building blocks in both
+themes - check it after any stylesheet change.
 """
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ from pathlib import Path
 
 OUT = Path(sys.argv[1]).resolve()
 LANG = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "tr"
+THEME = sys.argv[sys.argv.index("--theme") + 1] if "--theme" in sys.argv else "light"
 REPO = Path(__file__).resolve().parent.parent
 OUT.mkdir(parents=True, exist_ok=True)
 root = OUT / "_profile"
@@ -20,15 +25,38 @@ from offconv import i18n, paths  # noqa: E402
 
 paths.set_override_root(root)
 
-from PySide6.QtCore import QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QCheckBox,
+    QComboBox,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QSlider,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 
+from offconv.core.formats import CATEGORY_ORDER  # noqa: E402
 from offconv.gui import app as gui_app  # noqa: E402
 from offconv.gui import theme  # noqa: E402
 from offconv.gui.bridge import EngineBridge  # noqa: E402
 from offconv.gui.main_window import DIALOG_CLASSES, load_widget_class  # noqa: E402
+from offconv.gui.widgets import ui_kit as kit  # noqa: E402
 
-qapp = QApplication.instance() or QApplication([])
+qapp = gui_app.create_application([])
 bridge = EngineBridge()
 session = gui_app.build_session(bridge)
 session.settings.first_run_done = True
@@ -71,6 +99,185 @@ def grab(widget, name: str) -> None:
     print("saved", name)
 
 
+def build_gallery() -> QWidget:
+    """Every standard control plus the ui_kit building blocks, for checking the stylesheet."""
+    page = QWidget()
+    page.setProperty("role", "page")
+    page.resize(1240, 860)
+    grid = QGridLayout(page)
+    grid.setContentsMargins(16, 16, 16, 16)
+    grid.setSpacing(12)
+
+    buttons = kit.Card("Buttons", "primary / secondary / ghost / danger, large and small, disabled")
+    row = QHBoxLayout()
+    for variant in kit.VARIANTS:
+        button = QPushButton(variant.title())
+        kit.set_variant(button, variant)
+        row.addWidget(button)
+    off = QPushButton("Disabled")
+    off.setEnabled(False)
+    row.addWidget(off)
+    off_primary = QPushButton("Primary off")
+    kit.set_variant(off_primary, "primary")
+    off_primary.setEnabled(False)
+    row.addWidget(off_primary)
+    row.addStretch(1)
+    buttons.body.addLayout(row)
+    row = QHBoxLayout()
+    big = QPushButton("12 dosyayı dönüştür")
+    kit.set_variant(big, "primary", "large")
+    theme.set_icon(big, "play", "accent_text", 18)
+    row.addWidget(big)
+    small = QPushButton("Küçük")
+    kit.set_variant(small, "secondary", "small")
+    row.addWidget(small)
+    tool = QToolButton()
+    tool.setText("Araç")
+    row.addWidget(tool)
+    chip = QToolButton()
+    chip.setText("★ Ders slaytları → PDF")
+    chip.setProperty("chip", "true")
+    chip.setCheckable(True)
+    chip.setChecked(True)
+    row.addWidget(chip)
+    for name in ("history", "settings", "auto", "help"):
+        row.addWidget(kit.IconButton(name, name))
+    row.addStretch(1)
+    buttons.body.addLayout(row)
+    grid.addWidget(buttons, 0, 0)
+
+    inputs = kit.Card("Inputs", "line edit, combo, spin boxes, slider")
+    form = QGridLayout()
+    edit = QLineEdit()
+    edit.setPlaceholderText("Hedef ara...")
+    form.addWidget(edit, 0, 0)
+    combo = QComboBox()
+    combo.addItem(theme.file_badge_icon("pdf", 16), "PDF - slayt")
+    combo.addItem(theme.file_badge_icon("docx", 16), "Word belgesi")
+    form.addWidget(combo, 0, 1)
+    spin = QSpinBox()
+    spin.setSuffix(" px")
+    spin.setRange(0, 4000)
+    spin.setValue(1920)
+    form.addWidget(spin, 1, 0)
+    dspin = QDoubleSpinBox()
+    dspin.setValue(2.5)
+    form.addWidget(dspin, 1, 1)
+    slider = QSlider(Qt.Orientation.Horizontal)
+    slider.setValue(60)
+    form.addWidget(slider, 2, 0)
+    bad = QLineEdit("geçersiz")
+    bad.setProperty("invalid", True)
+    form.addWidget(bad, 2, 1)
+    dis = QLineEdit("disabled")
+    dis.setEnabled(False)
+    form.addWidget(dis, 3, 0)
+    dcombo = QComboBox()
+    dcombo.addItem("disabled")
+    dcombo.setEnabled(False)
+    form.addWidget(dcombo, 3, 1)
+    inputs.body.addLayout(form)
+    grid.addWidget(inputs, 0, 1)
+
+    toggles = kit.Card("Choices", "check boxes, radios, toggle switch, segmented control")
+    row = QHBoxLayout()
+    for text, checked in (("Klasör yapısını koru", True), ("Ses", False)):
+        box = QCheckBox(text)
+        box.setChecked(checked)
+        row.addWidget(box)
+    for text, checked in (("Aynı klasör", True), ("Alt klasör", False)):
+        radio = QRadioButton(text)
+        radio.setChecked(checked)
+        row.addWidget(radio)
+    row.addStretch(1)
+    toggles.body.addLayout(row)
+    row = QHBoxLayout()
+    row.addWidget(kit.ToggleSwitch("Sağ tık menüsü", checked=True))
+    row.addWidget(kit.ToggleSwitch("Masaüstü kısayolu"))
+    seg = kit.SegmentedControl()
+    for text in ("Aynı klasör", "Klasör seç", "Alt klasör"):
+        seg.add_segment(text)
+    row.addWidget(seg)
+    row.addStretch(1)
+    toggles.body.addLayout(row)
+    grid.addWidget(toggles, 1, 0)
+
+    labels = kit.Card("Labels", "roles, pills, category chips, file badges")
+    labels.body.addWidget(kit.label("Display 20pt", "display"))
+    row = QHBoxLayout()
+    for role in ("title", "subtitle", "section", "caption", "muted", "faint", "error"):
+        row.addWidget(kit.label(role, role))
+    row.addStretch(1)
+    labels.body.addLayout(row)
+    row = QHBoxLayout()
+    for state, text in (("queued", "Sırada"), ("running", "Çalışıyor"), ("done", "Bitti"),
+                        ("error", "Hata"), ("cancelled", "İptal"), ("warning", "Uyarı")):
+        row.addWidget(kit.Pill(text, state))
+    row.addStretch(1)
+    labels.body.addLayout(row)
+    row = QHBoxLayout()
+    for category in CATEGORY_ORDER:
+        row.addWidget(kit.CategoryChip(category.value.title()[:6], category))
+    row.addStretch(1)
+    labels.body.addLayout(row)
+    row = QHBoxLayout()
+    for fid in ("pdf", "docx", "pptx", "xlsx", "epub", "png", "mp3", "mp4", "srt", "json", "zip", "ttf",
+                "folder"):
+        row.addWidget(kit.FileBadge(fid, 28))
+    for category in CATEGORY_ORDER[:6]:
+        row.addWidget(kit.FileBadge(category, 28))
+    row.addStretch(1)
+    labels.body.addLayout(row)
+    row = QHBoxLayout()
+    for fid in ("pdf", "docx", "pptx", "xlsx", "png", "mp4", "html"):
+        row.addWidget(kit.FileBadge(fid, 16))
+    row.addStretch(1)
+    labels.body.addLayout(row)
+    grid.addWidget(labels, 1, 1)
+
+    tabs = QTabWidget()
+    table = QTableWidget(4, 3)
+    table.setHorizontalHeaderLabels(["Dosya", "Durum", "Süre"])
+    for r, (name, state) in enumerate((("rapor.docx", "Bitti"), ("slayt.pptx", "Sırada"),
+                                       ("foto.png", "Hata"), ("video.mp4", "Çalışıyor"))):
+        item = QTableWidgetItem(name)
+        item.setIcon(theme.file_badge_icon(name.rsplit(".", 1)[1], 18))
+        table.setItem(r, 0, item)
+        table.setItem(r, 1, QTableWidgetItem(state))
+        table.setItem(r, 2, QTableWidgetItem(f"0:0{r}"))
+    kit.style_table(table)
+    table.horizontalHeader().setStretchLastSection(True)
+    table.selectRow(1)
+    tabs.addTab(table, "Tablo")
+    lst = QListWidget()
+    lst.addItems(["Genel", "Çıktı", "Entegrasyon"])
+    tabs.addTab(lst, "Liste")
+    tabs.addTab(QWidget(), "Boş")
+    grid.addWidget(tabs, 2, 0)
+
+    right = QVBoxLayout()
+    group = QGroupBox("Group box")
+    group_layout = QVBoxLayout(group)
+    for value, variant in ((45, None), (100, "success"), (70, "danger")):
+        bar = QProgressBar()
+        bar.setValue(value)
+        if variant:
+            bar.setProperty("variant", variant)
+        group_layout.addWidget(bar)
+    thin = QProgressBar()
+    thin.setProperty("variant", "thin")
+    thin.setTextVisible(False)
+    thin.setValue(30)
+    group_layout.addWidget(thin)
+    right.addWidget(group)
+    right.addWidget(kit.EmptyState("sliders", "", "Bu dönüşümün ayarı yok — doğrudan dönüştürebilirsiniz."))
+    right.addWidget(QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel))
+    holder = QWidget()
+    holder.setLayout(right)
+    grid.addWidget(holder, 2, 1)
+    return page
+
+
 pump(0.5)
 grab(window, "01_main_empty_light")
 window.add_paths(picked)
@@ -84,7 +291,7 @@ except Exception as exc:  # pragma: no cover
 pump(0.6)
 grab(window, "03_main_queue_dark")
 try:
-    window.set_theme("light")
+    window.set_theme(THEME)
 except Exception:
     pass
 pump(0.4)
@@ -103,13 +310,22 @@ for name, (mod, cls_name) in DIALOG_CLASSES.items():
         continue
     dialog.show()
     pump(0.5)
-    grab(dialog, f"10_dialog_{name}")
+    grab(dialog, f"10_dialog_{name}_{THEME}")
     if name == "settings" and hasattr(dialog, "tabs"):
         for i in range(dialog.tabs.count()):
             dialog.tabs.setCurrentIndex(i)
-            grab(dialog, f"11_settings_tab{i}")
+            grab(dialog, f"11_settings_tab{i}_{THEME}")
     dialog.close()
     dialog.deleteLater()
+
+for mode in ("light", "dark"):
+    window.set_theme(mode)
+    pump(0.3)
+    gallery = build_gallery()
+    gallery.show()
+    grab(gallery, f"2x_gallery_{mode}")
+    gallery.close()
+    gallery.deleteLater()
 
 QTimer.singleShot(0, window.close)
 pump(0.5)
