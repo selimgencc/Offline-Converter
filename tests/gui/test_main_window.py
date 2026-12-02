@@ -180,8 +180,13 @@ def test_paste_adds_file_urls_from_the_clipboard(window, tmp_path):
     mime.setUrls([QUrl.fromLocalFile(str(files[0]))])
     QGuiApplication.clipboard().setMimeData(mime)
 
-    pasted = window.paste_from_clipboard()
-    support.drain(window.bridge)
+    try:
+        pasted = window.paste_from_clipboard()
+        support.drain(window.bridge)
+    finally:
+        # The clipboard owns the QMimeData now; left there it outlives the test's Python wrapper
+        # and the next application-wide restyle (a theme switch in a later test) crashed on it.
+        QGuiApplication.clipboard().clear()
 
     assert pasted == files
     assert [s.display_name for s in window.model.snapshots()] == ["pasted.pptx"]
