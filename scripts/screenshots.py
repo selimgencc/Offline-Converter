@@ -215,11 +215,10 @@ def build_gallery() -> QWidget:
         row.addWidget(kit.Pill(text, state))
     row.addStretch(1)
     labels.body.addLayout(row)
-    row = QHBoxLayout()
+    chips = kit.FlowLayout()          # full names, wrapping instead of truncating ("Presen")
     for category in CATEGORY_ORDER:
-        row.addWidget(kit.CategoryChip(category.value.title()[:6], category))
-    row.addStretch(1)
-    labels.body.addLayout(row)
+        chips.addWidget(kit.CategoryChip(i18n.t(category.label_key), category))
+    labels.body.addLayout(chips)
     row = QHBoxLayout()
     for fid in ("pdf", "docx", "pptx", "xlsx", "epub", "png", "mp3", "mp4", "srt", "json", "zip", "ttf",
                 "folder"):
