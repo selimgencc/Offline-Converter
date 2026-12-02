@@ -1,8 +1,11 @@
 """Screenshot every screen of Offline Converter into <out_dir> (isolated settings).
 
-usage: python scripts/screenshots.py <out_dir> [--lang tr|en] [--theme light|dark]
+usage: python scripts/screenshots.py <out_dir> [--lang tr|en] [--theme light|dark] [--pane-only]
 
 The main window is shot in light and dark; ``--theme`` picks the theme of the dialog shots.
+``04_pane_*`` select one queue group per sample source (pptx, png, mp4, csv, pdf ...) and shoot the
+right pane (its full scrolled content) in both themes, each output mode, and the window at its
+minimum size; ``--pane-only`` stops after those.
 ``2x_gallery_<theme>.png`` shows every standard control and the ui_kit building blocks in both
 themes - check it after any stylesheet change.
 """
@@ -289,6 +292,68 @@ except Exception as exc:  # pragma: no cover
     print("dark theme failed:", exc)
 pump(0.6)
 grab(window, "03_main_queue_dark")
+
+
+def select_source_group(source: str):
+    """Select the queue group that holds a *source* file, as a click on its header would."""
+    for node in window.model.groups():
+        if source in window.model.source_formats(node):
+            window.select_group(node)
+            pump(0.3)
+            return node
+    print("no group for", source)
+    return None
+
+
+def grab_pane(name: str) -> None:
+    """The whole pane content, not just the part the scroll area shows."""
+    pump(0.3)
+    content = window.options_scroll.widget() if hasattr(window, "options_scroll") else window.options_pane
+    content.grab().save(str(OUT / f"{name}.png"))
+    print("saved", name)
+
+
+PANE_SOURCES = (("pptx", None), ("png", None), ("mp4", None), ("csv", None), ("pdf", ("pdf", "compress")),
+                ("docx", None))
+for mode in ("light", "dark"):
+    window.set_theme(mode)
+    for source, target in PANE_SOURCES:
+        node = select_source_group(source)
+        if node is None:
+            continue
+        if target is not None and (node.target, node.op) != target:
+            window.model.set_group_target(node.key, target[0], target[1])
+            pump(0.3)
+            select_source_group(source)
+        grab_pane(f"04_pane_{source}_{LANG}_{mode}")
+select_source_group("pptx")
+window.set_theme("light")
+panel = getattr(window, "output_panel", None)
+if panel is not None and hasattr(panel, "_modes"):
+    for index, mode_name in enumerate(("same", "folder", "subdir")):
+        panel._modes.set_current_index(index)
+        grab_pane(f"05_pane_output_{mode_name}_{LANG}_light")
+    panel._modes.set_current_index(0)
+picker = getattr(window, "target_picker", None)
+if picker is not None and hasattr(picker, "open_all"):
+    picker.open_all()
+    pump(0.3)
+    grab(picker.popup(), f"06_pane_all_targets_{LANG}_light")
+    picker.popup().hide()
+window.resize(window.minimumSize())
+pump(0.5)
+grab(window, f"07_main_minimum_{LANG}_light")
+window.set_theme("dark")
+grab(window, f"07_main_minimum_{LANG}_dark")
+window.resize(1280, 800)
+if "--pane-only" in sys.argv:
+    QTimer.singleShot(0, window.close)
+    pump(0.5)
+    bridge.stop()
+    session.close()
+    print("done")
+    sys.exit(0)
+
 try:
     window.set_theme(THEME)
 except Exception:

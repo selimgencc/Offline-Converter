@@ -534,45 +534,110 @@ class MainWindow(QMainWindow):
         self.drop_zone.addFilesRequested.connect(self.choose_files)
 
     def _build_options_pane(self) -> QWidget:
+        """UI_REFRESH 5.2 "Hedef ve seçenekler": target tiles, options and output as cards.
+
+        The cards sit in a scroll area, so a short window scrolls the pane instead of squeezing it.
+        """
+        from PySide6.QtWidgets import QScrollArea
+
+        from offconv.gui.widgets.ui_kit import Card, set_role, space
+
         pane = QWidget(self.splitter)
-        layout = QVBoxLayout(pane)
-        gap = max(4, self.fontMetrics().height() // 2)
-        layout.setContentsMargins(gap // 2, gap // 2, gap, gap // 2)
-        layout.setSpacing(gap // 2)
-        self.options_title = QLabel(pane)
+        pane.setObjectName("optionsPane")
+        pane.setProperty("role", "page")
+        outer = QVBoxLayout(pane)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea(pane)
+        scroll.setObjectName("optionsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(scroll)
+        content.setObjectName("optionsContent")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(space(1), space(2), space(2), space(3))
+        layout.setSpacing(space(3))
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        self.options_scroll = scroll
+
+        self.options_title = QLabel(content)
+        self.options_title.setObjectName("optionsTitle")
         self.options_title.setWordWrap(True)
+        set_role(self.options_title, "section")
         layout.addWidget(self.options_title)
 
-        target_picker_cls = load_widget_class("offconv.gui.widgets.target_picker", "TargetPicker")
-        self.target_picker = target_picker_cls(pane) if target_picker_cls else None
+        def card(widget: QWidget, name: str) -> Card:
+            frame = Card(parent=content)
+            frame.setObjectName(name)
+            frame.body.addWidget(widget)
+            layout.addWidget(frame)
+            return frame
+
+        target_picker_cls = (load_widget_class("offconv.gui.widgets.target_picker", "TargetTiles")
+                             or load_widget_class("offconv.gui.widgets.target_picker", "TargetPicker"))
+        self.target_picker = target_picker_cls(content) if target_picker_cls else None
         if self.target_picker is not None:
-            layout.addWidget(self.target_picker)
+            self.target_card = card(self.target_picker, "targetCard")
             self._connect_optional(self.target_picker, "targetChanged", self._on_pane_target_changed)
             self._connect_optional(self.target_picker, "unavailableClicked",
                                    lambda _b: self.open_dialog("backends"))
 
         options_form_cls = load_widget_class("offconv.gui.widgets.options_form", "OptionsForm")
-        self.options_form = options_form_cls(pane) if options_form_cls else None
+        self.options_form = options_form_cls(content) if options_form_cls else None
         if self.options_form is not None:
-            layout.addWidget(self.options_form, 1)
+            heading = getattr(self.options_form, "set_heading_visible", None)
+            if heading is not None:
+                heading(True)
+            self.options_card = card(self.options_form, "optionsCard")
             self._connect_optional(self.options_form, "valuesChanged", self._on_options_changed)
             # PresetEditorDialog takes ``preset=``; a "save as" starts from a blank one.
             self._connect_optional(self.options_form, "saveAsPresetRequested",
                                    lambda _values: self.open_dialog("preset_editor"))
         else:
-            self.options_placeholder = QLabel(pane)
+            self.options_placeholder = QLabel(content)
             self.options_placeholder.setWordWrap(True)
             self.options_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(self.options_placeholder, 1)
+            layout.addWidget(self.options_placeholder)
 
         output_panel_cls = load_widget_class("offconv.gui.widgets.output_panel", "OutputPanel")
-        self.output_panel = output_panel_cls(pane) if output_panel_cls else None
+        self.output_panel = output_panel_cls(content) if output_panel_cls else None
         if self.output_panel is not None:
-            layout.addWidget(self.output_panel)
+            self.output_card = card(self.output_panel, "outputCard")
+            settings = self.session.settings
             setter = getattr(self.output_panel, "set_policy", None)
             if setter is not None:
-                setter(self.session.settings.output)
+                setter(settings.output)
+            toggles = getattr(self.output_panel, "set_toggles", None)
+            if toggles is not None:
+                toggles(settings.open_folder_when_done, settings.sound_when_done)
+
+            def toggles_changed(open_when_done: bool, sound_when_done: bool) -> None:
+                settings.open_folder_when_done = bool(open_when_done)
+                settings.sound_when_done = bool(sound_when_done)
+
+            def preview_source() -> tuple[str, str, str | None, Any] | None:
+                """The example name follows the selected group's first input and live target."""
+                node = self._current_group
+                snapshot = self.model.job(node.job_ids[0]) if node is not None and node.job_ids else None
+                if snapshot is None or not snapshot.inputs or snapshot.route is None:
+                    return None
+                return (str(snapshot.inputs[0]), snapshot.target, snapshot.op, snapshot.route.arity)
+
             self._connect_optional(self.output_panel, "policyChanged", self._on_policy_changed)
+            self._connect_optional(self.output_panel, "togglesChanged", toggles_changed)
+            provider = getattr(self.output_panel, "set_preview_provider", None)
+            if provider is not None:
+                provider(preview_source)
+                panel = self.output_panel
+                refresh = getattr(panel, "refresh_preview", None)
+                if self.target_picker is not None and refresh is not None:
+                    # After the model regrouped; the panel is the timer's context, so a pane that
+                    # is gone by then simply gets no call.
+                    self._connect_optional(self.target_picker, "targetChanged",
+                                           lambda *_args: QTimer.singleShot(0, panel, refresh))
+        layout.addStretch(1)
         return pane
 
     @staticmethod
