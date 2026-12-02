@@ -1,6 +1,6 @@
 # Durum ve devam notları
 
-Son güncelleme: 2026-09-07 · Son commit: `6478d23`
+Son güncelleme: 2026-12-02 · Son commit: `41dde1e` · `main` GitHub ile eşit (push edildi)
 
 Bu belge, işe ara verdiğimiz noktayı ve kaldığımız yerden devam etmek için gerekenleri tutar.
 Tasarımın kendisi `DESIGN.md`, ürün kararları `PRODUCT_PLAN.md`, format matrisi `FORMATS.md`.
@@ -13,7 +13,7 @@ Uygulama **çalışır durumda**. Hem komut satırı hem pencere arayüzü gerç
 
 | Ölçüm | Değer |
 |---|---|
-| Test | 1754 geçiyor, 64 atlanıyor |
+| Test | 1815 geçiyor, 65 atlanıyor; Office COM testleri (`-m office`) 60/60 geçiyor |
 | Lint (ruff) | Temiz |
 | Kaynak dosya | 82 Python dosyası, ~21 bin satır |
 | Test dosyası | 50 dosya, ~15 bin satır |
@@ -55,59 +55,64 @@ Arayüz motora yalnızca `Session` ve `EngineBridge` üzerinden konuşur.
 
 ## 3. Yarım kalan iş (öncelik sırasıyla)
 
-### 3.1 Paketleme — **başlıca kalan iş**
-İskele hazır ve commit edildi: `packaging/OfflineConverter.spec`, `build.ps1`, `app.manifest`,
-`runtime_hook.py`, `make_icon.py`, `make_version_info.py`, `app.svg`, `tests/packaging/test_frozen_smoke.py`.
+### 3.1 Paketleme — çalışıyor, doğrulandı (2026-12-02)
+`packaginguild.ps1 -NoVenv -SkipTests` uçtan uca geçiyor: ikon, iki exe, ffmpeg kopyalama,
+duman testleri, iki zip. `OFFCONV_FROZEN_DIST` ile 5 paketleme testi de geçiyor.
 
-Durum: PyInstaller derlemesi **bir kez başlatıldı ama tamamlanmadı**. Kesildiğinde
-`dist/OfflineConverter/OfflineConverter.exe` (13,5 MB) ve `_internal/` üretilmişti; ikinci
-çalıştırılabilir (`offconv.exe`), duman testi ve zip aşamalarına gelinmemişti. Yarım çıktı silindi.
+| Ölçüm | Değer |
+|---|---|
+| Derleme süresi | ~2,5–3 dk |
+| Klasör | 608 MB (`toolsfmpeg` 424 MB, `_internal` 159 MB) |
+| Zip (normal / portable) | 253 MB / 253 MB |
+| Pencere açılışı | ~1 sn |
+| Dört ders sunumu → PDF (donmuş `offconv.exe`) | 50 sn, arkada PowerPoint kalmıyor |
 
-Devam ederken:
-1. `powershell -File packaging/build.ps1 -SkipTests` ile hızlı bir tur at, hatayı gör.
-2. Sonra tam tur: testler + ikon + iki exe + ffmpeg kopyalama + duman testi + zip.
-3. Ölç ve not et: klasör boyutu, zip boyutu, soğuk açılış süresi.
-4. `dist/OfflineConverter/offconv.exe doctor` çıktısını kontrol et.
-5. Donmuş uygulamayla gerçek dönüşüm yap: dört ders sunumu → PDF.
-6. **Kritik doğrulama:** donmuş exe Store-Python yönlendirmesinden etkilenmemeli.
-   `paths.writes_are_redirected()` donmuş derlemede `False` döner; ayarların gerçekten
-   `%APPDATA%\OfflineConverter` altına düştüğünü ve başka bir süreçten görüldüğünü doğrula.
+Store-Python doğrulaması yapıldı: donmuş exe `settings.json` ve `history.db` dosyalarını gerçek
+`%APPDATA%\OfflineConverter` altına yazıyor, Store dışı bir süreç (PowerShell) onları görüyor.
 
-### 3.2 Eksik küçük parçalar
-- `CHANGELOG.md` yazılmadı (README var, 363 satır).
-- README `docs/screenshot.png` dosyasına atıf yapıyor, o dosya yok.
-  **Dikkat:** elimdeki ekran görüntüsünde kullanıcı adı (`C:\Users\selim\Desktop`) ve ders
-  dosyası adları görünüyor. Public repo için nötr örnek dosyalarla ve nötr çıktı yoluyla
-  yeniden çekilmeli.
-- Windows entegrasyonu (kısayol, Send-to, sağ tık menüsü) kod olarak yazıldı ama **gerçek
-  makinede kurulup denenmedi**. `offconv shell install --all` ile denenmeli, sonra
-  `offconv shell uninstall` ile geri alınıp kayıt defterinde iz kalmadığı doğrulanmalı.
+**Engel — Smart App Control.** Bu makinede Smart App Control açık. Son derlemede imzasız
+`OfflineConverter.exe` engellendi ("Uygulama Denetimi ilkesi bu dosyayı engelledi"), `offconv.exe`
+çalışıyor. Önceki iki derleme çalışmıştı; karar dosya hash'ine göre veriliyor. Bu yüzden
+build.ps1'in arayüz duman testi son turda başarısız oldu. Aynı engel, Smart App Control açık
+olan her kullanıcıda da çıkar ("Yine de çalıştır" seçeneği yoktur): yayın için **kod imzalama**
+gerekir (SignPath açık kaynak programı veya Azure Trusted Signing).
 
-### 3.3 GitHub'a push
-Depo `selimgencc/Offline-Converter` uzağına bağlı, SSH çalışıyor. **Henüz push edilmedi.**
-`main` dalı uzaktan 6 commit ileride. Push öncesi son bir kez `git ls-files` ile içerik
-gözden geçirilmeli (kişisel yol, e-posta, üretilmiş dosya olmamalı).
+`dist\` içindeki zip'ler başlatıcı düzeltmesinden (`41dde1e`) **önceki** derlemeye ait;
+yayınlamadan önce yeniden derlenmeli.
+
+### 3.2 Windows entegrasyonu — bağlandı ve gerçek makinede denendi
+`offconv shell install --all` 6 öğeyi kuruyor (Başlat, Masaüstü, Gönder, ön ayar başına Gönder,
+sağ tık menüsü, App Paths), `offconv shell uninstall` 10 kaydın hepsini siliyor; kayıt defterinde
+ve kısayol klasörlerinde iz kalmıyor. Arayüzde ilk çalıştırma diyaloğu ve Ayarlar → Tümleştirme
+sekmesi artık gerçekten kuruyor/kaldırıyor. Sağ tık "PDF'e çevir" komutunun Gezgin'den
+tetiklenmesi Smart App Control yüzünden donmuş arayüzle denenemedi.
+
+### 3.3 Yayın için kalanlar
+- Smart App Control engelini çöz (bkz. 3.1), temiz bir tam derleme al.
+- `docs/screenshot.png` çek (nötr örnek dosyalar, kullanıcı adı görünmeyen bir yol).
+- `CHANGELOG.md` yazıldı; sürüm tarihini ekle, `v2.0.0` etiketini at, GitHub Release'e iki zip'i yükle.
 
 ---
 
-## 4. Bilinen açık konular (ajanların bildirdiği, henüz yapılmayanlar)
+## 4. Bilinen açık konular
 
-- **Hata kodları kullanılmıyor.** `errors.CODES` içine beş yeni kod eklendi
-  (geçersiz sayfa aralığı, eksik sayfa/sekme, şifreli arşiv, yeniden paketleme reddi,
-  akış yok) ama dönüştürücüler hâlâ `generic` bildiriyor. Arayüzün doğru seçeneği
-  vurgulayabilmesi için her dönüştürücüde ilgili koda geçilmeli.
-- **`pillow.tiff_exif()` bağlanmadı.** JPEG EXIF bloğu TIFF yazıcısını kırıyordu; yardımcı
-  fonksiyon yazıldı ve test edildi ama `save_kwargs` içine takılmadı, çünkü bu
-  `test_images.py` içindeki "meta veri düşürüldü" testini kırıyor. Tek satırlık bağlama +
-  o testin güncellenmesi gerekiyor.
-- **Arşiv oluşturma kenarları gürültülü.** Her formattan zip/7z/tar üretimi tanımlı olduğu
-  için (144 kaynak × 6 hedef), her dosyanın hedef listesinde arşiv seçenekleri çıkıyor.
-  Arayüzde çok kalabalık görünüyorsa arşiv hedefleri "Tümü" bölümünde ayrı bir alt başlığa
-  alınmalı veya yalnızca çoklu seçimde önerilmeli.
-- **HTML çıktıları yan klasörünü kaybediyor.** Word/Excel `<ad>_files` klasörü yazıyor,
-  motor tek dosya taşıdığı için görseller kayboluyor; şu an sadece uyarı veriliyor.
-- **`docs/FORMATS.md` yeniden üretilmeli** her dönüştürücü değişikliğinden sonra:
-  `offconv formats --markdown`.
+- **Arşiv hedefleri kalabalık.** Her formattan zip/7z/tar üretimi tanımlı (144 kaynak × 6 hedef).
+  Hedef seçicide "Tümü" altında kategoriye göre gruplanıyor; yine de kalabalık görünürse yalnızca
+  çoklu seçimde önerilmeli.
+- **Ön ayarlar değişince entegrasyon yenilenmiyor.** Sabitlenmiş ön ayarlar değişirse sağ tık
+  alt komutları ve ön ayar başına Gönder kısayolları eski haliyle kalıyor; yeniden kurmak gerekiyor.
+- **Store Python kontrolü iki farklı yerden yapılıyor.** Diyaloglar `paths.is_store_python()`,
+  entegrasyon modülü `writes_are_redirected()` kullanıyor; ikisi tek kurala indirilmeli.
+- **`ffmpeg_hw_unavailable` kullanılmıyor.** Uygulama henüz donanım kodlayıcı seçmiyor.
+- **Eski şifreli .doc/.xls** dosyaları Office açılmadan yakalanamıyor; COM hata eşlemesine kalıyor.
+- **TIFF EXIF kısmen korunuyor.** Ana etiketler (Make, Model, Orientation…) kalıyor; EXIF/GPS alt
+  bölümleri (DateTimeOriginal, pozlama, konum) TIFF'e taşınmıyor.
+- **`docs/FORMATS.md`** her dönüştürücü değişikliğinden sonra `offconv formats --markdown` ile
+  yeniden üretilmeli (artık yönlendirilen çıktı UTF-8).
+- Testler `HKCU\Software\OfflineConverterTest` adlı boş bir anahtar bırakıyor.
+- **Ara sıra Qt çökmesi.** 2026-12-02'de tam test paketi bir kez %92 civarında, pytest-qt'nin
+  `_process_events` adımında segmentation fault ile durdu; sonraki 2 tam ve 3 yalnız-GUI turu
+  temiz geçti. Tekrarlarsa `pytest tests -v` ile son PASSED satırından sonraki test bulunmalı.
 
 ---
 
