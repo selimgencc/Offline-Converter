@@ -683,6 +683,7 @@ class TargetTiles(QWidget):
         self._suggested: list[tuple[str, str | None]] = []
         self._current: tuple[str, str | None] | None = None
         self._tiles: list[TargetTile] = []
+        self._retired: list[TargetTile] = []
         self._columns = 0
         self._popup: _TargetListPopup | None = None
 
@@ -740,10 +741,16 @@ class TargetTiles(QWidget):
         return list(self._tiles)
 
     def _rebuild(self) -> None:
+        # Old tiles are unparented and kept until the next rebuild, then freed by Python.  Not
+        # deleteLater(): their Python wrappers would go first, and a later application-wide
+        # restyle would call the Python overrides (sizeHint, paintEvent) of a dead wrapper.
+        # Not freed right away either: the rebuild may run inside one of their own signals.
+        self._retired = []
         for tile in self._tiles:
             self._grid.removeWidget(tile)
             tile.hide()
-            tile.deleteLater()
+            tile.setParent(None)
+            self._retired.append(tile)
         self._tiles = []
         by_key = {info.key: info for info in self._targets}
         for key in tile_keys(self._targets, self._current, self._suggested):
