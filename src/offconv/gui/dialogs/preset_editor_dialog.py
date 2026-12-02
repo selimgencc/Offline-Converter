@@ -11,17 +11,16 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDialogButtonBox,
     QFormLayout,
+    QGridLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QScrollArea,
+    QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -32,9 +31,12 @@ from offconv.core.naming import OutputPolicy
 from offconv.core.options import OptionsSchema
 from offconv.core.presets import Preset
 from offconv.core.routes import Route
+from offconv.gui import theme
 from offconv.gui.dialogs._base import FormsDialog
+from offconv.gui.dialogs._kit import Callout, OptionRow, scroll_page, setup_layout
 from offconv.gui.widgets.options_form import OptionsForm
 from offconv.gui.widgets.output_panel import OutputPanel
+from offconv.gui.widgets.ui_kit import Card, Divider, EmptyState, ToggleSwitch, label, space
 from offconv.i18n import t
 
 if TYPE_CHECKING:
@@ -72,92 +74,128 @@ class PresetEditorDialog(FormsDialog):
         self._converter_id = ""
         self._options_dirty = False
 
-        layout = QVBoxLayout(self)
-        area = QScrollArea(self)
-        area.setWidgetResizable(True)
-        body = QWidget(area)
-        area.setWidget(body)
+        layout = setup_layout(QVBoxLayout(self))
+        area, column = scroll_page(self)
+        body = area.widget()
         layout.addWidget(area, 1)
+        self._cards: list[tuple[Card, str, str]] = []
 
-        form = QFormLayout(body)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        def card(title_key: str, subtitle_key: str = "", icon: str = "") -> Card:
+            widget = Card(" ", " " if subtitle_key else "", body, icon=icon)
+            column.addWidget(widget)
+            self._cards.append((widget, title_key, subtitle_key))
+            return widget
 
-        self._id_edit = QLineEdit(body)
-        self._name_tr = QLineEdit(body)
-        self._name_en = QLineEdit(body)
-        self._icon = QLineEdit(body)
-        self._id_label = QLabel(body)
-        self._name_tr_label = QLabel(body)
-        self._name_en_label = QLabel(body)
-        self._icon_label = QLabel(body)
-        form.addRow(self._id_label, self._id_edit)
+        def form_in(widget: Card) -> QFormLayout:
+            form = QFormLayout()
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            form.setHorizontalSpacing(space(4))
+            form.setVerticalSpacing(space(2))
+            widget.body.addLayout(form)
+            return form
+
+        # --- identity
+        identity = card("forms.preset_editor.card_identity", "forms.preset_editor.card_identity_help", "star")
+        form = form_in(identity)
+        self._id_edit = QLineEdit(identity)
+        self._name_tr = QLineEdit(identity)
+        self._name_en = QLineEdit(identity)
+        self._icon = QLineEdit(identity)
+        self._id_label = QLabel(identity)
+        self._name_tr_label = QLabel(identity)
+        self._name_en_label = QLabel(identity)
+        self._icon_label = QLabel(identity)
         form.addRow(self._name_tr_label, self._name_tr)
         form.addRow(self._name_en_label, self._name_en)
+        form.addRow(self._id_label, self._id_edit)
         form.addRow(self._icon_label, self._icon)
 
-        self._categories = QListWidget(body)
-        self._categories.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        for category in CATEGORY_ORDER:
-            item = QListWidgetItem("")
-            item.setData(Qt.ItemDataRole.UserRole, category.value)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
-            self._categories.addItem(item)
-        self._categories.setMaximumHeight(self.fontMetrics().height() * 8)
-        self._categories_label = QLabel(body)
-        form.addRow(self._categories_label, self._categories)
-
-        self._target = QComboBox(body)
+        # --- what it does
+        what = card("forms.preset_editor.card_what", "forms.preset_editor.card_what_help", "convert")
+        self._categories_label = label("", "section", what)
+        what.body.addWidget(self._categories_label)
+        chips = QGridLayout()
+        chips.setHorizontalSpacing(space(2))
+        chips.setVerticalSpacing(space(2))
+        self._category_buttons: dict[str, QToolButton] = {}
+        for index, category in enumerate(CATEGORY_ORDER):
+            chip = QToolButton(what)
+            chip.setProperty("chip", "true")
+            chip.setCheckable(True)
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            chip.setIcon(theme.file_badge_icon(category, 16))
+            chip.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            chips.addWidget(chip, index // 4, index % 4)
+            self._category_buttons[category.value] = chip
+        what.body.addLayout(chips)
+        what.body.addSpacing(space(2))
+        form = form_in(what)
+        self._target = QComboBox(what)
+        self._target.setIconSize(QSize(16, 16))
+        self._target.setMaxVisibleItems(18)
         for category in CATEGORY_ORDER:
             for fmt in F.formats_in(category):
-                self._target.addItem("", userData=fmt.id)
+                self._target.addItem(theme.file_badge_icon(fmt.id, 16), "", userData=fmt.id)
         self._target.currentIndexChanged.connect(lambda _index: self._reload_options())
-        self._target_label = QLabel(body)
+        self._target_label = QLabel(what)
         form.addRow(self._target_label, self._target)
 
-        self._op = QComboBox(body)
+        self._op = QComboBox(what)
         self._op.addItem("", userData="")
         for op in OPS:
             self._op.addItem("", userData=op)
         self._op.currentIndexChanged.connect(lambda _index: self._reload_options())
-        self._op_label = QLabel(body)
+        self._op_label = QLabel(what)
         form.addRow(self._op_label, self._op)
+        self._combine = ToggleSwitch(parent=what)
+        self._combine_row = OptionRow(self._combine, what)
+        what.body.addWidget(Divider(what))
+        what.body.addWidget(self._combine_row)
 
-        self._combine = QCheckBox(body)
-        self._pinned = QCheckBox(body)
-        form.addRow("", self._combine)
-        form.addRow("", self._pinned)
+        # --- options
+        options = card("forms.preset_editor.options", "forms.preset_editor.card_options_help", "sliders")
+        self._options_label = options.header.title_label if options.header else QLabel(options)
+        self._options = OptionsForm(options)
+        self._options.valuesChanged.connect(self._options_changed)
+        options.body.addWidget(self._options)
+        self._no_route = EmptyState("sliders", "", "", options)
+        options.body.addWidget(self._no_route)
 
-        self._hotkey = QComboBox(body)
+        # --- output
+        output = card("forms.preset_editor.output", "", "open-folder")
+        self._output_override = ToggleSwitch(parent=output)
+        self._output_override.toggled.connect(self._output_toggled)
+        self._output_row = OptionRow(self._output_override, output)
+        output.body.addWidget(self._output_row)
+        self._output = OutputPanel(output)
+        output.body.addWidget(self._output)
+
+        # --- access
+        access = card("forms.preset_editor.card_access", "", "pin")
+        self._pinned = ToggleSwitch(parent=access)
+        self._pinned_row = OptionRow(self._pinned, access)
+        access.body.addWidget(self._pinned_row)
+        access.body.addWidget(Divider(access))
+        self._hotkey = QComboBox(access)
         self._hotkey.addItem("", userData=0)
         for number in range(1, 10):
             self._hotkey.addItem(f"Ctrl+{number}", userData=number)
-        self._hotkey_label = QLabel(body)
-        form.addRow(self._hotkey_label, self._hotkey)
+        self._hotkey.setMinimumWidth(self._hotkey.fontMetrics().averageCharWidth() * 16)
+        self._hotkey_label = QLabel(access)
+        self._hotkey_label.hide()
+        self._hotkey_row = OptionRow(self._hotkey, access)
+        access.body.addWidget(self._hotkey_row)
+        column.addStretch(1)
 
-        self._options_label = QLabel(body)
-        self._options = OptionsForm(body)
-        self._options.valuesChanged.connect(self._options_changed)
-        form.addRow(self._options_label, self._options)
-        self._no_route = QLabel(body)
-        self._no_route.setEnabled(False)
-        form.addRow("", self._no_route)
-
-        self._output_override = QCheckBox(body)
-        self._output_override.toggled.connect(self._output_toggled)
-        self._output = OutputPanel(body)
-        form.addRow("", self._output_override)
-        form.addRow("", self._output)
-
-        self._note = QLabel(self)
-        self._note.setWordWrap(True)
-        self._note.setEnabled(False)
+        self._note = Callout("info", "", self)
         layout.addWidget(self._note)
         layout.addWidget(self.button_box(QDialogButtonBox.StandardButton.Save
                                          | QDialogButtonBox.StandardButton.Cancel))
 
         self.load(preset)
-        self.resize(self.fontMetrics().averageCharWidth() * 90, self.fontMetrics().height() * 40)
+        self.resize(780, 840)
         self.retranslate()
 
     # ------------------------------------------------------------- loading
@@ -171,10 +209,8 @@ class PresetEditorDialog(FormsDialog):
         self._name_en.setText("" if blank else preset.name.get("en", ""))
         self._icon.setText("" if blank else preset.icon)
         wanted = set() if blank else set(preset.categories)
-        for row in range(self._categories.count()):
-            item = self._categories.item(row)
-            checked = item.data(Qt.ItemDataRole.UserRole) in wanted
-            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        for value, chip in self._category_buttons.items():
+            chip.setChecked(value in wanted)
         index = self._target.findData("pdf" if blank else preset.target)
         self._target.setCurrentIndex(max(0, index))
         index = self._op.findData("" if blank or not preset.op else preset.op)
@@ -187,6 +223,7 @@ class PresetEditorDialog(FormsDialog):
         self._output_override.setChecked(override)
         self._output.setVisible(override)
         self._output.set_policy(preset.output if override else self._default_policy())
+        self._note.set_tone("info")
         self._note.setVisible(not blank and bool(preset.builtin))
         self._reload_options()
 
@@ -222,12 +259,9 @@ class PresetEditorDialog(FormsDialog):
     # ---------------------------------------------------------------- result
     def categories(self) -> list[str]:
         """Checked categories, keeping the order the loaded preset used."""
-        checked = {self._categories.item(row).data(Qt.ItemDataRole.UserRole)
-                   for row in range(self._categories.count())
-                   if self._categories.item(row).checkState() is Qt.CheckState.Checked}
+        checked = {value for value, chip in self._category_buttons.items() if chip.isChecked()}
         ordered = [c for c in (self._original.categories if self._original else []) if c in checked]
-        for row in range(self._categories.count()):
-            value = self._categories.item(row).data(Qt.ItemDataRole.UserRole)
+        for value in self._category_buttons:
             if value in checked and value not in ordered:
                 ordered.append(value)
         return ordered
@@ -280,6 +314,7 @@ class PresetEditorDialog(FormsDialog):
             Preset.from_dict(preset.to_dict())
         except ValueError as exc:
             log.info("preset rejected: %s", exc)
+            self._note.set_tone("danger")
             self._note.setVisible(True)
             self._note.setText(t("forms.preset_editor.bad_id"))
             return
@@ -296,24 +331,28 @@ class PresetEditorDialog(FormsDialog):
         self._target_label.setText(t("forms.preset_editor.target"))
         self._op_label.setText(t("forms.preset_editor.op"))
         self._hotkey_label.setText(t("forms.preset_editor.hotkey"))
-        self._options_label.setText(t("forms.preset_editor.options"))
-        self._no_route.setText(t("forms.preset_editor.no_route"))
-        self._combine.setText(t("forms.preset_editor.combine"))
-        self._pinned.setText(t("forms.preset_editor.pinned"))
-        self._output_override.setText(t("forms.preset_editor.output_override"))
+        for card, title_key, subtitle_key in self._cards:
+            if card.header is not None:
+                card.header.set_title(t(title_key))
+                card.header.set_subtitle(t(subtitle_key) if subtitle_key else "")
+        self._no_route.set_texts("", t("forms.preset_editor.no_route"))
+        self._combine_row.set_texts(t("forms.preset_editor.combine"), t("forms.preset_editor.combine_help"))
+        self._pinned_row.set_texts(t("forms.preset_editor.pinned"), t("forms.preset_editor.pinned_help"))
+        self._hotkey_row.set_texts(t("forms.preset_editor.hotkey"), t("forms.preset_editor.hotkey_help"))
+        self._output_row.set_texts(t("forms.preset_editor.output_override"),
+                                   t("forms.preset_editor.output_override_help"))
         self._hotkey.setItemText(0, t("forms.preset_editor.hotkey_none"))
         self._op.setItemText(0, t("forms.preset_editor.op_none"))
         for index, op in enumerate(OPS, start=1):
             self._op.setItemText(index, t(f"op.{op}"))
-        for row in range(self._categories.count()):
-            item = self._categories.item(row)
-            item.setText(t(f"cat.{item.data(Qt.ItemDataRole.UserRole)}"))
+        for value, chip in self._category_buttons.items():
+            chip.setText(t(f"cat.{value}"))
         target = self._target.currentData()
         self._target.blockSignals(True)
         try:
             for index in range(self._target.count()):
                 fid = str(self._target.itemData(index))
-                self._target.setItemText(index, f"{F.label_of(fid)} ({fid})")
+                self._target.setItemText(index, f"{F.label_of(fid)}  ·  .{fid}")
             restored = self._target.findData(target)
             if restored >= 0:
                 self._target.setCurrentIndex(restored)

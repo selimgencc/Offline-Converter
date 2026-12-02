@@ -10,11 +10,23 @@ import platform
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDialogButtonBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from offconv import APP_NAME, __version__
 from offconv.core.backends import BackendRegistry
+from offconv.gui import theme
 from offconv.gui.dialogs._base import FormsDialog
+from offconv.gui.dialogs._kit import Callout, button, fitted_height, setup_layout
+from offconv.gui.widgets.ui_kit import Card, Pill, label, space, style_table
 from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.about")
@@ -55,51 +67,108 @@ class AboutDialog(FormsDialog):
 
     def __init__(self, parent: QWidget | None = None, session=None) -> None:
         super().__init__(parent, session)
-        layout = QVBoxLayout(self)
+        layout = setup_layout(QVBoxLayout(self))
 
-        self._title = QLabel(self)
-        font = self._title.font()
-        font.setBold(True)
-        self._title.setFont(font)
-        layout.addWidget(self._title)
+        # --- identity
+        hero = QHBoxLayout()
+        hero.setSpacing(space(4))
+        self._mark = QLabel(self)
+        self._mark.setObjectName("appMark")
+        self._mark.setFixedSize(space(14), space(14))
+        self._mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        theme.set_icon(self._mark, "app", "accent_text", 32)
+        hero.addWidget(self._mark, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(space(1))
+        self._title = label("", "display", self)
+        words.addWidget(self._title)
+        badges = QHBoxLayout()
+        badges.setSpacing(space(2))
+        self._version = Pill("", "accent", self)
+        self._licence_pill = Pill("AGPL-3.0", "neutral", self)
+        self._offline_pill = Pill("", "success", self)
+        for pill in (self._version, self._licence_pill, self._offline_pill):
+            badges.addWidget(pill)
+        badges.addStretch(1)
+        words.addLayout(badges)
+        self._license = label("", "muted", self, wrap=True)
+        words.addWidget(self._license)
+        hero.addLayout(words, 1)
+        layout.addLayout(hero)
 
-        self._environment = QLabel(self)
+        # --- environment
+        environment = Card(" ", "", self, icon="monitor", padding=space(4))
+        self._environment_card = environment
+        self._environment = label("", None, environment)
+        self._environment.setObjectName("monoText")
         self._environment.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self._environment)
+        environment.body.addWidget(self._environment)
+        self._copy_environment = button("", "ghost", environment, icon="copy")
+        self._copy_environment.clicked.connect(lambda: self.copy_text(self._environment.text()))
+        if environment.header is not None:
+            environment.header.add_action(self._copy_environment)
+        layout.addWidget(environment)
 
-        self._license = QLabel(self)
-        self._license.setWordWrap(True)
-        layout.addWidget(self._license)
+        # --- third-party components
+        components = Card(" ", "", self, icon="package", padding=space(4))
+        self._components_card = components
+        self._third_party_label = components.header.title_label if components.header else QLabel(self)
+        self._third_party = QTableWidget(len(THIRD_PARTY), 2, components)
+        self._third_party.setObjectName("thirdPartyTable")
+        self._third_party.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._third_party.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self._third_party.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        style_table(self._third_party, 30)
+        self._third_party.horizontalHeader().setVisible(False)
+        self._third_party.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._third_party.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        for row, (name, licence) in enumerate(THIRD_PARTY):
+            self._third_party.setItem(row, 0, QTableWidgetItem(name))
+            item = QTableWidgetItem(licence)
+            item.setForeground(theme.color("muted"))
+            self._third_party.setItem(row, 1, item)
+        self._third_party.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._third_party.setFixedHeight(30 * len(THIRD_PARTY) + 2)
+        components.body.addWidget(self._third_party)
+        components.expand_body()
+        layout.addWidget(components, 1)
 
-        self._third_party_label = QLabel(self)
-        layout.addWidget(self._third_party_label)
-        self._third_party = QPlainTextEdit(self)
-        self._third_party.setReadOnly(True)
-        self._third_party.setPlainText("\n".join(f"{name} - {licence}" for name, licence in THIRD_PARTY))
-        self._third_party.setMaximumHeight(self.fontMetrics().height() * 12)
-        layout.addWidget(self._third_party)
-
+        # --- link and the offline promise
+        self._offline_note = Callout("success", "", self)
+        layout.addWidget(self._offline_note)
         self._link = QLabel(self)
         self._link.setOpenExternalLinks(True)
         self._link.setTextFormat(Qt.TextFormat.RichText)
-        layout.addWidget(self._link)
+        box = self.button_box(QDialogButtonBox.StandardButton.Close)
+        footer = QHBoxLayout()
+        footer.addWidget(self._link)
+        footer.addStretch(1)
+        footer.addWidget(box)
+        layout.addLayout(footer)
 
-        self._offline_note = QLabel(self)
-        self._offline_note.setWordWrap(True)
-        self._offline_note.setEnabled(False)
-        layout.addWidget(self._offline_note)
-
-        layout.addWidget(self.button_box(QDialogButtonBox.StandardButton.Close))
         self.retranslate()
+        self.resize(680, fitted_height(self, 680))
+
+    def third_party_text(self) -> str:
+        """The component list as plain text, one ``name - licence`` per line."""
+        return "\n".join(f"{name} - {licence}" for name, licence in THIRD_PARTY)
 
     # ------------------------------------------------------------------ i18n
     def retranslate(self) -> None:
         super().retranslate()
         self._title.setText(APP_NAME)
+        self._version.setText(t("forms.about.version", version=__version__))
+        self._offline_pill.setText(t("forms.about.offline_pill"))
         backends = getattr(self.session, "backends", None)
         self._environment.setText("\n".join(environment_lines(backends)))
+        if self._environment_card.header is not None:
+            self._environment_card.header.set_title(t("forms.about.environment"))
+        self._copy_environment.setText(t("forms.copy"))
         self._license.setText(t("forms.about.license"))
         self._third_party_label.setText(t("forms.about.third_party"))
-        self._link.setText(f'<a href="{PROJECT_URL}">{t("forms.about.site")}</a>')
+        accent = theme.color("accent").name()
+        self._link.setText(f'<a href="{PROJECT_URL}" style="color:{accent}; text-decoration:none">'
+                           f'{t("forms.about.site")} ↗</a>')
+        self._link.setToolTip(PROJECT_URL)
         self._offline_note.setText(t("forms.about.offline_note"))
         self.setWindowTitle(t("forms.about.title") + " - " + t("forms.about.version", version=__version__))

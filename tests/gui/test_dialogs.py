@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QWidget
 
 from offconv import i18n
 from offconv.core.backends import BUILTIN_BACKENDS, ProbeResult
@@ -21,14 +22,24 @@ from offconv.core.jobs import JobSnapshot, JobState
 from offconv.core.naming import OutputPolicy
 from offconv.core.presets import Preset, load_builtin
 from offconv.core.session import Session
+from offconv.gui.dialogs._kit import relative_time
 from offconv.gui.dialogs.about_dialog import THIRD_PARTY, AboutDialog
 from offconv.gui.dialogs.backends_dialog import BackendsDialog, BackendsTable
 from offconv.gui.dialogs.first_run_dialog import FirstRunDialog
-from offconv.gui.dialogs.formats_dialog import FormatsDialog
-from offconv.gui.dialogs.history_dialog import HistoryDialog, human_size, size_change
+from offconv.gui.dialogs.formats_dialog import COL_FIDELITY, FormatsDialog, plain_route
+from offconv.gui.dialogs.history_dialog import (
+    COL_DATE,
+    COL_SOURCE,
+    COL_STATUS,
+    COL_TARGET,
+    HistoryDialog,
+    human_size,
+    size_change,
+)
 from offconv.gui.dialogs.job_details_dialog import RETRY, JobDetailsDialog, diagnostics
 from offconv.gui.dialogs.preset_editor_dialog import PresetEditorDialog, route_for
 from offconv.gui.dialogs.settings_dialog import ALL_INTEGRATION_KEYS, SettingsDialog
+from offconv.gui.widgets.ui_kit import Pill
 
 pytestmark = pytest.mark.gui
 
@@ -141,15 +152,26 @@ def test_a_rejected_dialog_returns_nothing(qtbot, session):
 # Settings
 # --------------------------------------------------------------------------- #
 
-def test_the_settings_dialog_has_the_six_tabs(qtbot, session):
+def test_the_settings_dialog_has_the_six_pages_in_a_navigation_list(qtbot, session):
     dialog = SettingsDialog(None, session)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.count() == 6
-    titles = [dialog.tabs.tabText(i) for i in range(6)]
+    assert dialog.nav.count() == dialog.pages.count() == 6
+    titles = [dialog.nav.item(i).text() for i in range(6)]
     assert titles == [i18n.t(key) for key in ("forms.settings.tab_general", "forms.settings.tab_output",
                                               "forms.settings.tab_performance", "forms.settings.tab_tools",
                                               "forms.settings.tab_integration",
                                               "forms.settings.tab_advanced")]
+    assert all(not dialog.nav.item(i).icon().isNull() for i in range(6))
+    dialog.show_page("integration")
+    assert dialog.pages.currentIndex() == dialog.page_ids().index("integration")
+
+
+def test_every_settings_row_has_a_title_and_help(qtbot, session):
+    dialog = SettingsDialog(None, session)
+    qtbot.addWidget(dialog)
+    for row, _title_key, help_key in dialog._rows:
+        assert row.title_label.text()
+        assert help_key and row.help_label.text() and row.help_label.text() != help_key
 
 
 def test_the_settings_dialog_loads_and_collects_without_saving(qtbot, session, tmp_path):
@@ -175,7 +197,8 @@ def test_the_language_applies_live(qtbot, session):
     qtbot.addWidget(dialog)
     dialog.language.setCurrentIndex(dialog.language.findData("en"))
     assert i18n.get_language() == "en"
-    assert dialog.sound.text() == i18n.t("forms.settings.sound")
+    assert dialog.row_title(dialog.sound) == i18n.t("forms.settings.sound")
+    assert dialog.nav.item(0).text() == i18n.t("forms.settings.tab_general")
 
 
 def test_integration_is_reported_not_performed(qtbot, session):
@@ -191,6 +214,25 @@ def test_integration_is_reported_not_performed(qtbot, session):
     dialog.remove_all.setEnabled(True)          # a Store-Python machine ships it disabled
     with qtbot.waitSignal(dialog.integrationRemoveAllRequested, timeout=1000):
         dialog.remove_all.click()
+
+
+def test_integration_rows_show_the_live_status(qtbot, session):
+    dialog = SettingsDialog(None, session)
+    qtbot.addWidget(dialog)
+    dialog.set_integration({"start_menu": True})
+    pills = dialog.integration_status
+    assert pills["start_menu"].text() == i18n.t("forms.settings.integration_installed")
+    assert pills["start_menu"].state() == "success"
+    assert pills["desktop"].text() == i18n.t("forms.settings.integration_not_installed")
+    for check in dialog.integration_checks.values():
+        check.setEnabled(True)                  # Store Python ships them disabled
+    dialog.integration_checks["desktop"].setChecked(True)
+    dialog.integration_checks["start_menu"].setChecked(False)
+    assert pills["desktop"].text() == i18n.t("forms.settings.integration_will_install")
+    assert pills["start_menu"].text() == i18n.t("forms.settings.integration_will_remove")
+    dialog.set_integration({"desktop": True})   # what the shell does after Apply
+    assert pills["desktop"].text() == i18n.t("forms.settings.integration_installed")
+    assert pills["start_menu"].text() == i18n.t("forms.settings.integration_not_installed")
 
 
 def test_store_python_cannot_register_anything(qtbot, session):
@@ -219,30 +261,38 @@ def test_apply_writes_the_settings_file(qtbot, session, settings_path):
 # Backends
 # --------------------------------------------------------------------------- #
 
-def test_the_backends_table_lists_every_backend(qtbot, session):
+def test_the_backends_dialog_has_one_card_per_backend(qtbot, session):
     dialog = BackendsDialog(None, session)
     qtbot.addWidget(dialog)
-    assert dialog.table.table.rowCount() == len(session.backends.ids())
-    assert dialog.table.table.columnCount() == 5
-    labels = {dialog.table.table.item(row, 0).text() for row in range(dialog.table.table.rowCount())}
-    assert session.backends.label("ffmpeg") in labels
+    assert set(dialog.table.cards) == set(session.backends.ids())
+    names = {card.name_label.text() for card in dialog.table.cards.values()}
+    assert session.backends.label("ffmpeg") in names
+    card = dialog.table.cards["ffmpeg"]
+    assert card.status_pill.text() == i18n.t("forms.backends.available")
+    assert card.path_field.path() == "C:/fake/tool.exe"
+    assert "1.0" in card.version_label.text()
+    assert card.hint.isHidden()
 
 
 def test_a_missing_backend_shows_its_status_and_hint(qtbot, session):
     session.backends.force("ffmpeg", ProbeResult(False, reason="backend.missing.ffmpeg"))
     table = BackendsTable(session.backends, None)
     qtbot.addWidget(table)
-    row = next(r for r in range(table.table.rowCount())
-               if table.table.item(r, 0).data(256) == "ffmpeg")
-    assert table.table.item(row, 1).text() == i18n.t("backend.status.missing")
-    assert table.table.item(row, 4).text() == session.backends.install_hint("ffmpeg")
+    card = table.cards["ffmpeg"]
+    assert card.status_pill.text() == i18n.t("forms.backends.missing")
+    assert card.status_pill.state() == "warning"
+    assert card.hint.text() == session.backends.install_hint("ffmpeg")
+    assert not card.hint.isHidden()
+    assert card.reason_label.text() == i18n.t("backend.missing.ffmpeg")
 
 
 def test_test_reports_the_outcome_in_the_status_line(qtbot, session):
     table = BackendsTable(session.backends, None)
     qtbot.addWidget(table)
-    table.table.setCurrentCell(0, 0)
-    backend_id = table.selected_backend()
+    backend_id = next(iter(table.cards))
+    table.cards[backend_id].test_button.click()
+    assert table.selected_backend() == backend_id
+    assert session.backends.label(backend_id) in table.status.text()
     table.test_selected()
     assert session.backends.label(backend_id) in table.status.text()
 
@@ -251,7 +301,7 @@ def test_redetect_keeps_the_table_complete(qtbot, session):
     table = BackendsTable(session.backends, None)
     qtbot.addWidget(table)
     table.redetect()
-    assert table.table.rowCount() == len(session.backends.ids())
+    assert len(table.cards) == len(session.backends.ids())
 
 
 # --------------------------------------------------------------------------- #
@@ -265,6 +315,25 @@ def test_the_formats_dialog_lists_the_targets_of_a_source(qtbot, session):
     assert dialog.table.rowCount() == len(session.registry.targets_for("docx"))
     targets = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
     assert any("PDF" in text.upper() for text in targets)
+    assert all(dialog.table.cellWidget(row, COL_FIDELITY) is not None for row in range(dialog.table.rowCount()))
+
+
+def test_a_route_reads_in_plain_words(session):
+    direct = session.registry.resolve("docx", "pdf")
+    assert plain_route(direct) == i18n.t("forms.formats.route_direct",
+                                         tool=i18n.t("backend.label.office.word"))
+    chain = next(info.route for info in session.registry.targets_for("pptx") if info.route.is_chain)
+    words = plain_route(chain)
+    assert chain.steps[0].target.upper() in words and "->" not in words
+
+
+def test_switching_the_source_leaves_no_stale_chips(qtbot, session):
+    dialog = FormatsDialog(None, session, source="pptx")
+    qtbot.addWidget(dialog)
+    dialog.set_source("srt")
+    qtbot.wait(10)
+    cells = dialog.table.viewport().findChildren(QWidget, "tableCell")
+    assert len(cells) <= 2 * dialog.table.rowCount()
 
 
 def test_a_dropped_file_selects_its_format(qtbot, session, tmp_path):
@@ -301,9 +370,35 @@ def test_the_history_dialog_shows_a_recorded_job(qtbot, session, tmp_path):
     dialog = HistoryDialog(None, session)
     qtbot.addWidget(dialog)
     assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, 1).text() == "notes.docx"
-    assert dialog.table.item(0, 2).text().startswith("PDF")
-    assert dialog.table.item(0, 5).text() == i18n.t("job.state.done")
+    assert dialog.table.item(0, COL_SOURCE).text() == "notes.docx"
+    assert dialog.table.item(0, COL_TARGET).text().startswith("PDF")
+    status = dialog.table.item(0, COL_STATUS).data(Qt.ItemDataRole.AccessibleTextRole)
+    assert status == i18n.t("job.state.done")
+    pill = dialog.table.cellWidget(0, COL_STATUS).findChild(Pill)
+    assert pill.text() == status and pill.state() == "done"
+    assert dialog.table.item(0, COL_DATE).text() == i18n.t("forms.time.just_now")
+
+
+def test_the_history_filters_by_status_and_type(qtbot, session, tmp_path):
+    session.history.add(make_snapshot(session, tmp_path, failed=False))
+    dialog = HistoryDialog(None, session)
+    qtbot.addWidget(dialog)
+    dialog._status_filter.setCurrentIndex(dialog._status_filter.findData("failed"))
+    assert dialog.table.rowCount() == 0 and dialog._empty.isVisibleTo(dialog)
+    dialog._status_filter.setCurrentIndex(dialog._status_filter.findData("done"))
+    assert dialog.table.rowCount() == 1
+    dialog._type_filter.setCurrentIndex(dialog._type_filter.findData("image"))
+    assert dialog.table.rowCount() == 0
+    dialog._type_filter.setCurrentIndex(dialog._type_filter.findData("document"))
+    assert dialog.table.rowCount() == 1
+
+
+def test_relative_times_read_naturally():
+    now = 1_800_000_000.0
+    assert relative_time(now - 5, now) == i18n.t("forms.time.just_now")
+    assert relative_time(now - 600, now) == i18n.t("forms.time.minutes_ago", n=10)
+    assert relative_time(None) == "-"
+    assert relative_time(now - 40 * 86400, now)[:2].isdigit()
 
 
 def test_the_search_box_filters(qtbot, session, tmp_path):
@@ -528,7 +623,7 @@ def test_the_about_dialog_names_the_version_and_the_licences(qtbot, session):
     qtbot.addWidget(dialog)
     assert __version__ in dialog.windowTitle()
     assert dialog._title.text() == APP_NAME
-    text = dialog._third_party.toPlainText()
-    assert len(text.splitlines()) == len(THIRD_PARTY)
+    text = dialog.third_party_text()
+    assert len(text.splitlines()) == len(THIRD_PARTY) == dialog._third_party.rowCount()
     assert "AGPL" in text or "AGPL" in dialog._license.text() or "Affero" in dialog._license.text()
     assert "github.com" in dialog._link.text()
