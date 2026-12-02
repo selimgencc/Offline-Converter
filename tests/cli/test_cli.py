@@ -707,19 +707,52 @@ def test_pdf_to_images_rejects_an_unknown_format(real_context, fixture, tmp_path
 
 
 # --------------------------------------------------------------------------- #
-# shell integration
+# shell integration (against the real offconv.gui.integration)
 # --------------------------------------------------------------------------- #
 
-def fake_integration(monkeypatch, *, install=None, uninstall=None):
-    """Install a stand-in for ``offconv.gui.integration`` (the GUI package owns the real one)."""
-    module = types.ModuleType("offconv.gui.integration")
-    if install is not None:
-        module.install = install
-    if uninstall is not None:
-        module.uninstall = uninstall
-    monkeypatch.setitem(sys.modules, "offconv.gui", types.ModuleType("offconv.gui"))
-    monkeypatch.setitem(sys.modules, "offconv.gui.integration", module)
-    return module
+@pytest.fixture
+def shell_env(tmp_path, monkeypatch):
+    """The real integration module pointed at ``tmp_path`` and a throw-away ``HKCU`` subkey.
+
+    ``default_locations`` and the ``IShellLink`` writer are replaced, so neither the real Start Menu,
+    Desktop and Send To folders nor the real ``Software\\Classes`` keys are ever touched.
+    """
+    import uuid
+
+    from offconv import paths
+    from offconv.gui import integration
+
+    root = rf"Software\OfflineConverterTest\{uuid.uuid4().hex}"
+    locations = integration.Locations(
+        start_menu=tmp_path / "StartMenu",
+        desktop=tmp_path / "Desktop",
+        send_to=tmp_path / "SendTo",
+        classes_key=rf"{root}\Classes",
+        app_paths_key=rf"{root}\AppPaths",
+        record=tmp_path / "integration.json",
+    )
+    written: list[dict] = []
+
+    def writer(path, launcher, *, arguments="", description="", app_id=""):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"LNK")
+        written.append({"path": path, "arguments": arguments, "description": description})
+        return path
+
+    monkeypatch.setattr(integration, "default_locations", lambda: locations)
+    monkeypatch.setattr(integration, "write_shortcut", writer)
+    monkeypatch.setattr(paths, "writes_are_redirected", lambda: False)
+    env = types.SimpleNamespace(module=integration, locations=locations, root=root, written=written)
+    try:
+        yield env
+    finally:
+        integration._delete_tree(root)
+
+
+def _shell_files(env) -> list[Path]:
+    loc = env.locations
+    return sorted(p for folder in (loc.start_menu, loc.desktop, loc.send_to) if folder.exists()
+                  for p in folder.rglob("*") if p.is_file())
 
 
 def test_shell_without_an_action_is_a_usage_error(context, capsys) -> None:
@@ -733,61 +766,145 @@ def test_shell_reports_a_missing_integration_module(context, monkeypatch, capsys
     assert "Desktop integration is not available" in capsys.readouterr().err
 
 
-def test_shell_install_passes_every_item(context, monkeypatch, capsys) -> None:
-    seen = {}
+def test_the_shell_flags_map_onto_integration_item_ids() -> None:
+    from offconv.gui import integration
 
-    def install(items, *, dry_run=False):
-        seen["items"] = list(items)
-        seen["dry_run"] = dry_run
-        return [f"created {name}" for name in items]
-
-    fake_integration(monkeypatch, install=install)
-    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
-    assert run(["shell", "install", "--all", "--dry-run"], context) == cli.EXIT_OK
-    assert seen["items"] == list(cli.SHELL_ITEMS) and seen["dry_run"] is True
-    out = capsys.readouterr().out
-    assert "created desktop" in out and "Dry run" in out
+    assert set(cli.SHELL_ITEMS) == set(integration.ITEMS)
+    parser = cli.build_parser()
+    for flag in ("--sendto", "--send-to"):
+        args = parser.parse_args(["shell", "install", flag])
+        assert cli._shell_items(args) == ["send_to"]
+    args = parser.parse_args(["shell", "install", "--preset-send-to", "--app-paths"])
+    assert cli._shell_items(args) == ["preset_send_to", "app_paths"]
+    assert cli._shell_items(parser.parse_args(["shell", "install"])) == list(cli.SHELL_ITEMS)
 
 
-def test_shell_install_selects_only_the_given_items(context, monkeypatch) -> None:
-    seen = {}
-    fake_integration(monkeypatch, install=lambda items, *, dry_run=False: seen.setdefault("i", list(items)))
-    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
-    assert run(["shell", "install", "--desktop", "--context-menu"], context) == cli.EXIT_OK
-    assert seen["i"] == ["desktop", "context_menu"]
-
-
-def test_shell_skips_start_menu_and_sendto_on_a_store_python(context, monkeypatch, capsys) -> None:
-    """Store-Python rule: registry items and the Desktop shortcut work, Start Menu / Send To do not."""
-    seen = {}
-    fake_integration(monkeypatch, install=lambda items, *, dry_run=False: seen.setdefault("i", list(items)))
-    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: True)
+def test_shell_install_all_installs_every_item(context, shell_env, capsys) -> None:
     assert run(["shell", "install", "--all"], context) == cli.EXIT_OK
-    assert seen["i"] == ["desktop", "context_menu", "app_paths"]
     out = capsys.readouterr().out
-    assert "start_menu, sendto" in out
+    loc = shell_env.locations
+    for folder in (loc.start_menu, loc.desktop, loc.send_to):
+        assert (folder / shell_env.module.SHORTCUT_NAME).is_file()
+    status = shell_env.module.status()
+    assert all(status[item] for item in ("start_menu", "desktop", "send_to", "context_menu", "app_paths"))
+    assert "Installed: Desktop shortcut" in out and "0 failed" in out
+    record = shell_env.module.load_record(loc.record)
+    assert {"start_menu", "desktop", "send_to", "context_menu", "app_paths"} <= set(record.items)
 
 
-def test_shell_uninstall(context, monkeypatch, capsys) -> None:
-    fake_integration(monkeypatch, uninstall=lambda *, dry_run=False: ["removed desktop"])
-    assert run(["shell", "uninstall"], context) == cli.EXIT_OK
-    assert "removed desktop" in capsys.readouterr().out
+def test_shell_install_selects_only_the_given_items(context, shell_env, capsys) -> None:
+    assert run(["shell", "install", "--desktop", "--send-to"], context) == cli.EXIT_OK
+    assert [p.parent.name for p in _shell_files(shell_env)] == ["Desktop", "SendTo"]
+    status = shell_env.module.status()
+    assert status["desktop"] and status["send_to"]
+    assert not status["context_menu"] and not status["app_paths"] and not status["start_menu"]
 
 
-def test_shell_reports_a_failing_integration(context, monkeypatch, capsys) -> None:
-    def boom(items, *, dry_run=False):
+def test_shell_install_gives_the_pinned_presets_their_entries(real_context, shell_env) -> None:
+    import winreg
+
+    real_context.settings.pinned_presets = ["lecture-pdf", "avi-mp4"]
+    assert run(["shell", "install", "--preset-send-to", "--context-menu"], real_context) == cli.EXIT_OK
+    arguments = sorted(call["arguments"] for call in shell_env.written)
+    assert any("--preset lecture-pdf --start" in a for a in arguments)
+    assert any("--preset avi-mp4 --start" in a for a in arguments)
+    root = rf"{shell_env.locations.classes_key}\*\shell\OfflineConverter\shell"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root) as key:
+        subkeys = {winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])}
+    assert any(name.endswith("lecture-pdf") for name in subkeys)
+    assert any(name.endswith("avi-mp4") for name in subkeys)
+
+
+def test_shell_install_dry_run_writes_nothing(context, shell_env, capsys) -> None:
+    assert run(["shell", "install", "--all", "--dry-run"], context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    loc = shell_env.locations
+    assert str(loc.desktop / shell_env.module.SHORTCUT_NAME) in out
+    assert rf"HKCU\{loc.classes_key}\*\shell\OfflineConverter" in out
+    assert rf"HKCU\{loc.app_paths_key}\OfflineConverter.exe" in out
+    assert "Dry run" in out
+    assert _shell_files(shell_env) == [] and shell_env.written == []
+    assert not loc.record.exists()
+    assert not shell_env.module.key_exists(shell_env.root)
+
+
+def test_shell_skips_the_appdata_items_on_a_store_python(context, shell_env, monkeypatch, capsys) -> None:
+    """Store-Python rule: registry items and the Desktop shortcut work, Start Menu / Send To do not."""
+    from offconv import paths
+
+    monkeypatch.setattr(paths, "writes_are_redirected", lambda: True)
+    assert run(["shell", "install", "--all"], context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Skipped for this interpreter" in out and "Start Menu shortcut" in out
+    assert [p.parent.name for p in _shell_files(shell_env)] == ["Desktop"]
+    status = shell_env.module.status()
+    assert status["context_menu"] and status["app_paths"] and not status["start_menu"]
+
+
+def test_shell_on_a_store_python_with_only_blocked_items_installs_nothing(context, shell_env, monkeypatch,
+                                                                          capsys) -> None:
+    from offconv import paths
+
+    monkeypatch.setattr(paths, "writes_are_redirected", lambda: True)
+    assert run(["shell", "install", "--start-menu", "--sendto"], context) == cli.EXIT_FAILED
+    assert "Nothing left to install" in capsys.readouterr().out
+    assert _shell_files(shell_env) == []
+
+
+def test_shell_install_exits_non_zero_when_an_item_fails(context, shell_env, monkeypatch, capsys) -> None:
+    def broken(path, launcher, **kw):
+        if path.parent == shell_env.locations.desktop:
+            raise OSError("desktop is read-only")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"LNK")
+        return path
+
+    monkeypatch.setattr(shell_env.module, "write_shortcut", broken)
+    assert run(["shell", "install", "--desktop", "--start-menu"], context) == cli.EXIT_FAILED
+    captured = capsys.readouterr()
+    assert "Failed: Desktop shortcut: desktop is read-only" in captured.err
+    assert "Installed: Start Menu shortcut" in captured.out and "1 failed" in captured.out
+
+
+def test_shell_reports_an_integration_that_raises(context, shell_env, monkeypatch, capsys) -> None:
+    def boom(items, **kw):
         raise OSError("registry is read-only")
 
-    fake_integration(monkeypatch, install=boom)
-    monkeypatch.setattr(cli.paths, "is_store_python", lambda *a, **k: False)
+    monkeypatch.setattr(shell_env.module, "install", boom)
     assert run(["shell", "install", "--all"], context) == cli.EXIT_FAILED
     assert "registry is read-only" in capsys.readouterr().err
 
 
-def test_shell_reports_an_incomplete_integration_module(context, monkeypatch, capsys) -> None:
-    fake_integration(monkeypatch)
-    assert run(["shell", "install", "--all"], context) == cli.EXIT_BACKEND_MISSING
-    assert "install()" in capsys.readouterr().err
+def test_shell_uninstall_dry_run_lists_the_record(context, shell_env, capsys) -> None:
+    assert run(["shell", "uninstall", "--dry-run"], context) == cli.EXIT_OK
+    assert "Nothing is registered" in capsys.readouterr().out
+    assert run(["shell", "install", "--desktop", "--app-paths"], context) == cli.EXIT_OK
+    capsys.readouterr()
+    assert run(["shell", "uninstall", "--dry-run"], context) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Would remove 2 registration(s)" in out
+    assert str(shell_env.locations.desktop / shell_env.module.SHORTCUT_NAME) in out
+    assert shell_env.module.status()["desktop"] and shell_env.module.status()["app_paths"]
+
+
+def test_shell_install_then_uninstall_leaves_nothing_behind(real_context, shell_env, capsys) -> None:
+    """End to end: every file and every key ``install --all`` created is gone after ``uninstall``."""
+    real_context.settings.pinned_presets = ["lecture-pdf"]
+    assert run(["shell", "install", "--all"], real_context) == cli.EXIT_OK
+    assert _shell_files(shell_env)
+    assert shell_env.module.key_exists(shell_env.locations.classes_key)
+    capsys.readouterr()
+
+    assert run(["shell", "uninstall"], real_context) == cli.EXIT_OK
+    assert "Removed" in capsys.readouterr().out
+    assert _shell_files(shell_env) == []
+    loc = shell_env.locations
+    for scope in ("*", "Directory"):
+        assert not shell_env.module.key_exists(rf"{loc.classes_key}\{scope}\shell\OfflineConverter")
+    assert not shell_env.module.key_exists(rf"{loc.app_paths_key}\OfflineConverter.exe")
+    assert not any(shell_env.module.status().values())
+    record = shell_env.module.load_record(loc.record)
+    assert record.items == [] and record.shortcuts == [] and record.keys == []
 
 
 # --------------------------------------------------------------------------- #

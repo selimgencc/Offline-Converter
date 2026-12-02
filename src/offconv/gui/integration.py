@@ -390,6 +390,35 @@ def install(items: Iterable[str], *, presets: Sequence[Any] = (), locations: Loc
     return report
 
 
+def plan(items: Iterable[str], *, presets: Sequence[Any] = (),
+         locations: Locations | None = None) -> dict[str, list[str]]:
+    """What :func:`install` would create per item (``.lnk`` paths and ``HKCU\\...`` keys).
+
+    Nothing is written; ``offconv shell install --dry-run`` prints this.  Unknown items map to an
+    empty list, exactly like an item that has nothing to create (``preset_send_to`` without presets).
+    """
+    locations = locations or default_locations()
+    planned: dict[str, list[str]] = {}
+    for item in dict.fromkeys(items):
+        targets: list[str] = []
+        if item == ITEM_START_MENU:
+            targets.append(str(locations.start_menu / SHORTCUT_NAME))
+        elif item == ITEM_DESKTOP:
+            targets.append(str(locations.desktop / SHORTCUT_NAME))
+        elif item == ITEM_SEND_TO:
+            targets.append(str(locations.send_to / SHORTCUT_NAME))
+        elif item == ITEM_PRESET_SEND_TO:
+            for preset in presets:
+                name = preset.display_name() if hasattr(preset, "display_name") else str(preset)
+                targets.append(str(locations.send_to / f"{APP_NAME} - {_safe(name)}.lnk"))
+        elif item == ITEM_CONTEXT_MENU:
+            targets.extend(f"HKCU\\{_context_root(locations, scope)}" for scope in ("*", "Directory"))
+        elif item == ITEM_APP_PATHS:
+            targets.append(f"HKCU\\{locations.app_paths_key}\\{EXE_KEY_NAME}")
+        planned[item] = targets
+    return planned
+
+
 def _safe(name: str) -> str:
     """A ``.lnk``-safe file-name component."""
     cleaned = "".join("-" if ch in '<>:"/\\|?*' else ch for ch in name).strip(" .")

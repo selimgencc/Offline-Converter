@@ -48,12 +48,19 @@
   "cli.selftest.skip": "atlandı",
   "cli.selftest.summary": "{passed} başarılı, {failed} hatalı, {skipped} atlandı.",
   "cli.selftest.title": "Kendi kendini sınama",
-  "cli.shell.done": "Bitti: {count} öğe.",
   "cli.shell.dry_run": "Deneme çalıştırması - hiçbir şey yazılmadı.",
   "cli.shell.failed": "Masaüstü tümleştirmesi başarısız: {message}",
+  "cli.shell.installed": "Kuruldu: {item}",
+  "cli.shell.item_failed": "Başarısız: {item}: {message}",
   "cli.shell.no_action": "Bir işlem seçin: install ya da uninstall.",
+  "cli.shell.no_targets": "(oluşturulacak bir şey yok - sabitlenmiş ön ayar yok)",
   "cli.shell.nothing": "Kurulacak öğe kalmadı.",
+  "cli.shell.nothing_recorded": "Bu kullanıcı için kayıtlı bir şey yok.",
+  "cli.shell.refused": "Atlandı: {item} ({reason})",
+  "cli.shell.removed": "{count} kayıt kaldırıldı.",
   "cli.shell.skipped": "Bu yorumlayıcı için atlandı: {items}",
+  "cli.shell.summary": "{installed} kuruldu, {refused} atlandı, {failed} başarısız.",
   "cli.shell.unavailable": "Masaüstü tümleştirmesi kullanılamıyor: {reason}",
-  "cli.shell.unsupported": "offconv.gui.integration içinde {name}() işlevi yok."
+  "cli.shell.would_install": "{item} kurulacak:",
+  "cli.shell.would_remove": "Kaldırılacak {count} kayıt:"
 }

@@ -454,3 +454,210 @@ def test_a_missing_dialog_never_crashes_the_window(window, monkeypatch):
     monkeypatch.setattr(mw, "load_widget_class", lambda *_a: None)
     assert window.open_dialog("history") is None
     assert window.open_dialog("does-not-exist") is None
+
+
+# --------------------------------------------------------------------------- #
+# Windows integration: first run and the Settings tab (Section 6.10)
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def fake_integration(monkeypatch):
+    """Replace install/remove/remove_all/status of ``gui.integration`` with an in-memory state.
+
+    Nothing is written to the registry or to any shortcut folder.
+    """
+    from types import SimpleNamespace
+
+    from offconv import paths
+    from offconv.gui import integration
+
+    monkeypatch.setattr(paths, "is_store_python", lambda *a, **k: False)
+    state = dict.fromkeys(integration.ITEMS, False)
+    calls: dict[str, list] = {"install": [], "remove": [], "remove_all": []}
+    fake = SimpleNamespace(state=state, calls=calls, fail=None, raises=None)
+
+    def install(items, *, presets=(), **kw):
+        items = list(items)
+        calls["install"].append((items, [p.id for p in presets]))
+        if fake.raises is not None:
+            raise fake.raises
+        report = integration.InstallReport()
+        for item in items:
+            if fake.fail and item in fake.fail:
+                report.failed[item] = fake.fail[item]
+            else:
+                state[item] = True
+                report.installed.append(item)
+        return report
+
+    def remove(items, **kw):
+        items = list(items)
+        calls["remove"].append(items)
+        removed = [item for item in items if state.get(item)]
+        for item in removed:
+            state[item] = False
+        return removed
+
+    def remove_all(**kw):
+        calls["remove_all"].append(True)
+        count = sum(state.values())
+        for item in state:
+            state[item] = False
+        return count
+
+    monkeypatch.setattr(integration, "install", install)
+    monkeypatch.setattr(integration, "remove", remove)
+    monkeypatch.setattr(integration, "remove_all", remove_all)
+    monkeypatch.setattr(integration, "status", lambda **kw: dict(state))
+    return fake
+
+
+def _run_first_run(window, monkeypatch, *, accept: bool, language: str = "en",
+                   checks: dict | None = None):
+    """Drive the real FirstRunDialog through ``window.run_first_run`` without a modal loop."""
+    from PySide6.QtWidgets import QDialog
+
+    from offconv.gui.dialogs.first_run_dialog import FirstRunDialog
+
+    def fake_exec(dialog):
+        dialog._language.setCurrentIndex(dialog._language.findData(language))
+        for key, on in (checks or {}).items():
+            dialog._checks[key].setChecked(on)
+        return QDialog.DialogCode.Accepted if accept else QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(FirstRunDialog, "exec", fake_exec)
+    return window.run_first_run()
+
+
+NONE_CHECKED = {"start_menu": False, "desktop": False, "send_to": False, "context_menu": False}
+
+
+def test_first_run_installs_the_checked_items_with_the_pinned_presets(window, monkeypatch,
+                                                                      fake_integration, settings_path):
+    from offconv import i18n
+
+    pinned = [p.id for p in window.session.presets.pinned(window.session.settings.pinned_presets)]
+    result = _run_first_run(window, monkeypatch, accept=True, language="en",
+                            checks={**NONE_CHECKED, "start_menu": True, "send_to": True,
+                                    "context_menu": True})
+    assert result["language"] == "en"
+    assert fake_integration.calls["install"] == [(["start_menu", "send_to", "context_menu"], pinned)]
+    assert window.session.settings.language == "en" and i18n.get_language() == "en"
+    assert '"language": "en"' in settings_path.read_text(encoding="utf-8")
+    assert not window.banner.isHidden()
+    assert i18n.t("gui.integration.start_menu") in window.banner._label.text()
+
+
+def test_first_run_with_nothing_checked_installs_nothing(window, monkeypatch, fake_integration):
+    _run_first_run(window, monkeypatch, accept=True, language="tr", checks=NONE_CHECKED)
+    assert fake_integration.calls["install"] == []
+    assert window.session.settings.language == "tr"
+
+
+def test_cancelling_the_first_run_keeps_the_language_and_installs_nothing(window, monkeypatch,
+                                                                          fake_integration):
+    from offconv import i18n
+
+    previous = window.session.settings.language
+    other = "tr" if previous == "en" else "en"
+    assert _run_first_run(window, monkeypatch, accept=False, language=other,
+                          checks={"desktop": True}) is None
+    assert fake_integration.calls["install"] == []
+    assert window.session.settings.language == previous and i18n.get_language() == previous
+
+
+def test_integration_failures_show_a_warning_banner(window, monkeypatch, fake_integration):
+    fake_integration.fail = {"desktop": "the desktop is read-only"}
+    _run_first_run(window, monkeypatch, accept=True, checks={**NONE_CHECKED, "desktop": True})
+    assert not window.banner.isHidden()
+    assert window.banner.objectName() == "bannerWarning"
+    assert "the desktop is read-only" in window.banner._label.text()
+
+
+def test_an_integration_that_raises_never_crashes_the_window(window, monkeypatch, fake_integration):
+    from offconv.gui import integration
+
+    fake_integration.raises = OSError("registry is locked")
+    assert window.install_integration(["desktop"]) is None
+    assert "registry is locked" in window.banner._label.text()
+
+    def broken(**kw):
+        raise OSError("record unreadable")
+
+    monkeypatch.setattr(integration, "status", broken)
+    monkeypatch.setattr(integration, "remove_all", broken)
+    monkeypatch.setattr(integration, "remove", lambda items, **kw: broken())
+    assert window.integration_status() == {}
+    assert window.remove_integration(["desktop"]) == []
+    assert window.remove_all_integration() == 0
+    assert "record unreadable" in window.banner._label.text()
+
+
+def _settings_dialog(window, qtbot):
+    from offconv.gui.dialogs.settings_dialog import SettingsDialog
+
+    dialog = SettingsDialog(window, window.session)
+    qtbot.addWidget(dialog)
+    window.wire_settings_dialog(dialog)
+    return dialog
+
+
+def test_the_settings_tab_is_prefilled_from_the_integration_status(window, qtbot, fake_integration):
+    fake_integration.state.update(start_menu=True, context_menu=True)
+    dialog = _settings_dialog(window, qtbot)
+    checked = {key for key, on in dialog.integration().items() if on}
+    assert checked == {"start_menu", "context_menu"}
+
+
+def test_settings_toggles_take_effect_on_apply(window, qtbot, fake_integration):
+    fake_integration.state.update(start_menu=True, context_menu=True)
+    dialog = _settings_dialog(window, qtbot)
+    dialog.integration_checks["start_menu"].setChecked(False)
+    dialog.integration_checks["desktop"].setChecked(True)
+    dialog.integration_checks["preset_send_to"].setChecked(True)
+    assert fake_integration.calls == {"install": [], "remove": [], "remove_all": []}
+
+    dialog.apply()
+    pinned = [p.id for p in window.session.presets.pinned(window.session.settings.pinned_presets)]
+    assert fake_integration.calls["remove"] == [["start_menu"]]
+    assert fake_integration.calls["install"] == [(["desktop", "preset_send_to"], pinned)]
+    assert dialog.integration() == fake_integration.state
+
+    dialog.apply()                         # nothing toggled since: nothing to do
+    assert len(fake_integration.calls["install"]) == 1 and len(fake_integration.calls["remove"]) == 1
+
+
+def test_settings_without_integration_changes_leave_the_integration_alone(window, qtbot,
+                                                                          fake_integration):
+    dialog = _settings_dialog(window, qtbot)
+    dialog.media_workers.setValue(3)
+    dialog.apply()
+    assert fake_integration.calls == {"install": [], "remove": [], "remove_all": []}
+
+
+def test_settings_remove_all_removes_everything_and_refreshes_the_tab(window, qtbot, fake_integration):
+    fake_integration.state.update(desktop=True, app_paths=True)
+    dialog = _settings_dialog(window, qtbot)
+    dialog.remove_all.setEnabled(True)
+    dialog.remove_all.click()
+    assert fake_integration.calls["remove_all"] == [True]
+    assert not any(dialog.integration().values())
+    assert "2" in window.banner._label.text()
+
+
+def test_open_settings_wires_the_dialog(window, monkeypatch, fake_integration):
+    from offconv.gui.dialogs.settings_dialog import SettingsDialog
+
+    fake_integration.state.update(desktop=True)
+    seen = {}
+
+    def fake_exec(dialog):
+        seen["prefilled"] = dialog.integration()["desktop"]
+        dialog.integration_checks["app_paths"].setChecked(True)
+        dialog.accept()
+        return 1
+
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    window.open_settings()
+    assert seen["prefilled"] is True
+    assert [items for items, _presets in fake_integration.calls["install"]] == [["app_paths"]]

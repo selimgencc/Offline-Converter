@@ -1186,11 +1186,161 @@ class MainWindow(QMainWindow):
             return None
 
     def open_settings(self) -> None:
-        self.open_dialog("settings")
+        """Ctrl+, - the settings dialog, with its Integration tab wired to ``gui.integration``."""
+        cls = load_widget_class(*DIALOG_CLASSES["settings"])
+        if cls is None:
+            self.open_dialog("settings")
+        else:
+            dialog = None
+            try:
+                dialog = cls(self, self.session)
+                self.wire_settings_dialog(dialog)
+                dialog.exec()
+            except Exception:
+                log.exception("dialog settings failed")
+            finally:
+                if dialog is not None:
+                    dialog.deleteLater()
         self.set_language(self.session.settings.language)
         self.set_theme(self.session.settings.theme)
         self._refresh_presets()
         self._refresh_backends()
+
+    # ============================================================ integration
+    def run_first_run(self) -> Any:
+        """First start: show the first-run dialog, keep its language, install the chosen items.
+
+        Cancelling keeps the previous language (the dialog switches it live while open) and
+        installs nothing.
+        """
+        previous = self.session.settings.language
+        result = self.open_dialog("first_run")
+        if not isinstance(result, dict):
+            self.set_language(previous)
+            return None
+        language = str(result.get("language") or previous)
+        self.set_language(language if language in i18n.LANGUAGES else previous)
+        try:
+            self.session.save_settings()
+        except OSError as exc:
+            log.warning("settings could not be saved after the first run: %s", exc)
+        chosen = [key for key, on in dict(result.get("integration") or {}).items() if on]
+        if chosen:
+            self.install_integration(chosen, announce=True)
+        return result
+
+    def _integration_presets(self) -> list[Any]:
+        """Pinned presets: they get their own Send To entry and context-menu sub-command."""
+        try:
+            return list(self.session.presets.pinned(self.session.settings.pinned_presets))
+        except Exception as exc:
+            log.warning("pinned presets unavailable for the integration: %s", exc)
+            return []
+
+    def _integration_problem(self, text: str) -> None:
+        """Non-blocking: a warning banner in the window (and the log), never a crash."""
+        log.warning("%s", text)
+        self.banner.show_message(text, warning=True)
+
+    def integration_status(self) -> dict[str, bool]:
+        """``integration.status()``; empty when it cannot be read."""
+        try:
+            return {str(k): bool(v) for k, v in integration.status().items()}
+        except Exception:
+            log.exception("integration status unavailable")
+            return {}
+
+    def install_integration(self, items: Iterable[str], *, announce: bool = False) -> Any:
+        """Install *items* (with the pinned presets); failures end up in the banner."""
+        wanted = [item for item in dict.fromkeys(items) if item]
+        if not wanted:
+            return None
+        try:
+            report = integration.install(wanted, presets=self._integration_presets())
+        except Exception as exc:
+            log.exception("integration install failed")
+            self._integration_problem(t("gui.integration.error", message=str(exc)))
+            return None
+        problems: list[str] = []
+        if report.failed:
+            items_text = ", ".join(f"{integration.item_label(item)} ({message})"
+                                   for item, message in report.failed.items())
+            problems.append(t("gui.integration.failed", items=items_text))
+        if report.refused:
+            labels = ", ".join(integration.item_label(item) for item in report.refused)
+            problems.append(t("gui.integration.refused", items=labels,
+                              reason=next(iter(report.refused.values()))))
+        if problems:
+            self._integration_problem(" ".join(problems))
+        elif announce and report.installed:
+            labels = ", ".join(integration.item_label(item) for item in report.installed)
+            self.banner.show_message(t("gui.integration.installed", items=labels))
+        return report
+
+    def remove_integration(self, items: Iterable[str]) -> list[str]:
+        try:
+            return list(integration.remove(list(items)))
+        except Exception as exc:
+            log.exception("integration remove failed")
+            self._integration_problem(t("gui.integration.error", message=str(exc)))
+            return []
+
+    def remove_all_integration(self) -> int:
+        """Settings > Integration > Remove all: undo everything ``integration.json`` records."""
+        try:
+            count = int(integration.remove_all())
+        except Exception as exc:
+            log.exception("integration remove_all failed")
+            self._integration_problem(t("gui.integration.error", message=str(exc)))
+            return 0
+        self.banner.show_message(t("gui.integration.removed", count=count))
+        return count
+
+    def apply_integration(self, wanted: dict[str, Any]) -> None:
+        """Install the newly checked items and remove the unchecked ones that are installed."""
+        current = self.integration_status()
+        to_remove = [item for item, on in wanted.items() if not on and current.get(item)]
+        to_install = [item for item, on in wanted.items() if on and not current.get(item)]
+        if to_remove:
+            self.remove_integration(to_remove)
+        if to_install:
+            self.install_integration(to_install)
+
+    def wire_settings_dialog(self, dialog: Any) -> None:
+        """Pre-fill the Integration tab and act on it.
+
+        Like every other setting, the checkboxes take effect on Apply / OK (Cancel changes
+        nothing); "Remove all" is a button and acts at once.  After either, the tab is refreshed
+        from what is really installed.
+        """
+        setter = getattr(dialog, "set_integration", None)
+
+        def refresh() -> None:
+            if setter is not None:
+                setter(self.integration_status())
+
+        pending: dict[str, dict] = {}
+
+        def changed(state: dict) -> None:
+            pending["state"] = dict(state)
+
+        def applied() -> None:
+            state = pending.pop("state", None)
+            if state is not None:
+                self.apply_integration(state)
+                refresh()
+
+        def remove_all() -> None:
+            pending.pop("state", None)
+            self.remove_all_integration()
+            refresh()
+
+        refresh()
+        for name, slot in (("integrationChanged", changed), ("settingsApplied", applied),
+                           ("integrationRemoveAllRequested", remove_all)):
+            signal = getattr(dialog, name, None)
+            if signal is not None:
+                signal.connect(slot)
 
     def show_shortcuts(self) -> None:
         rows = [
