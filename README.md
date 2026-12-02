@@ -319,6 +319,7 @@ AGPL-3.0, and a distributed binary that links it must be AGPL-3.0 as well.
 | [fontTools](https://github.com/fonttools/fonttools) + [Brotli](https://github.com/google/brotli) | MIT | font conversion and subsetting |
 | [pysubs2](https://github.com/tkarabela/pysubs2) | MIT | subtitle formats |
 | [psutil](https://github.com/giampaolo/psutil) | BSD-3-Clause | process supervision (Office watchdogs, orphan cleanup) |
+| [Lucide](https://lucide.dev) icons | ISC | the line icons of the interface — the path data is embedded in `src/offconv/gui/icon_set.py` (Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT); all other copyright (c) for Lucide are held by Lucide Contributors 2022) |
 | [PyInstaller](https://pyinstaller.org/) | GPL-2.0-or-later with a bootloader exception | the build; the exception is what lets the produced executables carry this project's own licence |
 | Microsoft Office | commercial, **not** bundled | driven through COM when you already have it |
 

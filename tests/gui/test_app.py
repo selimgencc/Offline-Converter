@@ -65,14 +65,30 @@ def test_launch_args_payload_matches_the_single_instance_protocol():
 # Application
 # --------------------------------------------------------------------------- #
 
-def test_style_is_windows11_or_fusion(qapp):
+def test_style_is_fusion_unless_overridden(qapp, monkeypatch):
     from PySide6.QtWidgets import QStyleFactory
 
-    from offconv.gui.app import PREFERRED_STYLES, pick_style
+    from offconv.gui.app import STYLE_ENV, pick_style
 
+    monkeypatch.delenv(STYLE_ENV, raising=False)
     style = pick_style()
     assert style in QStyleFactory.keys()          # noqa: SIM118 - a static list, not a mapping
-    assert style.lower() in {name.lower() for name in PREFERRED_STYLES}
+    assert style.lower() == "fusion"
+
+    other = next(key for key in QStyleFactory.keys() if key.lower() != "fusion")  # noqa: SIM118
+    monkeypatch.setenv(STYLE_ENV, other.lower())
+    assert pick_style() == other
+    monkeypatch.setenv(STYLE_ENV, "no-such-style")
+    assert pick_style().lower() == "fusion"
+
+
+def test_create_application_sets_the_segoe_font(qapp):
+    from offconv.gui import theme
+    from offconv.gui.app import create_application
+
+    app = create_application()
+    assert app.font().pointSizeF() == theme.FONT_POINT_SIZE
+    assert app.font().families()[: len(theme.FONT_FAMILIES)] == list(theme.FONT_FAMILIES)
 
 
 def test_create_application_reuses_the_running_instance(qapp):

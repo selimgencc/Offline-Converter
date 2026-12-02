@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +31,10 @@ from offconv.gui.single_instance import SingleInstance
 
 log = logging.getLogger("offconv.gui.app")
 
-PREFERRED_STYLES: tuple[str, ...] = ("windows11", "Fusion")
+#: Fusion + the token-driven stylesheet is the look (UI_REFRESH section 4).  ``OFFCONV_STYLE=windows11``
+#: (or any other ``QStyleFactory`` key) selects a native style instead, for debugging.
+PREFERRED_STYLES: tuple[str, ...] = ("Fusion",)
+STYLE_ENV = "OFFCONV_STYLE"
 
 
 @dataclass
@@ -86,9 +90,12 @@ def configure_high_dpi() -> None:
 
 
 def pick_style() -> str:
-    """``windows11`` when the platform offers it, else ``Fusion``."""
+    """``Fusion`` (the stylesheet is written for it), unless ``OFFCONV_STYLE`` names another style."""
     # QStyleFactory.keys() is a static method returning a list, not a mapping (SIM118 misfires).
     available = {key.lower(): key for key in QStyleFactory.keys()}  # noqa: SIM118
+    override = os.environ.get(STYLE_ENV, "").strip().lower()
+    if override and override in available:
+        return available[override]
     for name in PREFERRED_STYLES:
         if name.lower() in available:
             return available[name.lower()]
@@ -108,6 +115,7 @@ def create_application(argv: list[str] | None = None) -> QApplication:
     style = pick_style()
     if style:
         app.setStyle(style)
+    app.setFont(theme.app_font())
     return app
 
 
