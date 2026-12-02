@@ -596,6 +596,7 @@ class MainWindow(QMainWindow):
             if heading is not None:
                 heading(True)
             self.options_card = card(self.options_form, "optionsCard")
+            self.options_card.setVisible(False)      # nothing to configure until a group is chosen
             self._connect_optional(self.options_form, "valuesChanged", self._on_options_changed)
             # PresetEditorDialog takes ``preset=``; a "save as" starts from a blank one.
             self._connect_optional(self.options_form, "saveAsPresetRequested",
@@ -1249,8 +1250,15 @@ class MainWindow(QMainWindow):
     def select_group(self, node: GroupNode | None) -> None:
         """A group (or one of its jobs) became current: feed the options pane."""
         self._current_group = node
+        options_card = getattr(self, "options_card", None)
+        if options_card is not None:
+            options_card.setVisible(node is not None)
         if node is None:
             self.options_title.setText(t("gui.pane.options"))
+            if self.target_picker is not None:
+                setter = getattr(self.target_picker, "set_targets", None)
+                if setter is not None:
+                    setter([], None)         # back to "pick a group on the left"
             return
         self.options_title.setText(t("gui.pane.group", label=t("gui.group.label",
                                                                label=t(node.category.label_key),
