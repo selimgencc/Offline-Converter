@@ -108,6 +108,23 @@ def test_current_launcher_points_at_something_runnable():
     assert Path(launcher.exe).name.lower().startswith(("python", "offlineconverter"))
 
 
+@pytest.mark.parametrize("running", ["offconv.exe", "OfflineConverter.exe"])
+def test_frozen_launcher_always_targets_the_gui_executable(tmp_path, monkeypatch, running):
+    """``offconv.exe shell install`` must register the windowed exe, not the console CLI."""
+    import sys
+
+    from offconv.gui import integration
+
+    for name in ("offconv.exe", "OfflineConverter.exe"):
+        (tmp_path / name).write_bytes(b"MZ")
+    monkeypatch.setattr(integration.paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / running))
+    launcher = integration.current_launcher()
+    assert Path(launcher.exe).name == "OfflineConverter.exe"
+    assert launcher.args_prefix == ""
+    assert Path(launcher.working_dir) == tmp_path.resolve()
+
+
 # --------------------------------------------------------------------------- #
 # Install / remove
 # --------------------------------------------------------------------------- #

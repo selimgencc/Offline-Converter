@@ -108,9 +108,16 @@ class Launcher:
 
 
 def current_launcher() -> Launcher:
-    """The frozen executable, or ``<python.exe> -m offconv`` when running from source."""
+    """The frozen GUI executable, or ``<python.exe> -m offconv`` when running from source.
+
+    The frozen build ships two executables side by side.  ``offconv shell install`` runs in the
+    console one, but every shortcut and verb must start the windowed ``OfflineConverter.exe``:
+    the console CLI does not understand ``--to pdf --start "%1"`` and would flash a console.
+    """
     if paths.is_frozen():
-        exe = str(Path(sys.executable).resolve())
+        current = Path(sys.executable).resolve()
+        gui = current.with_name(EXE_KEY_NAME)
+        exe = str(gui if gui.is_file() else current)
         return Launcher(exe=exe, icon=exe, working_dir=str(Path(exe).parent))
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     exe = str(pythonw if pythonw.is_file() else Path(sys.executable))
