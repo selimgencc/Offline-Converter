@@ -21,6 +21,7 @@ import importlib
 import importlib.util
 import json
 import logging
+import os
 import shutil
 import sys
 import tempfile
@@ -1301,20 +1302,39 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _harden_console() -> None:
-    """Never let an unencodable character kill a command.
+def _is_tty(stream: Any) -> bool:
+    try:
+        return bool(stream.isatty())
+    except (AttributeError, ValueError, OSError):    # no isatty, or a closed stream
+        return False
 
-    A Turkish console is cp1254 and cannot encode ``->`` arrows, ``…`` or emoji, which appear in
-    preset names, route descriptions and file names.  Replacing them beats a ``UnicodeEncodeError``
-    in the middle of a batch.
+
+def _harden_console(*streams: Any) -> None:
+    """Make the standard streams safe for Turkish text and odd characters.
+
+    * Redirected or piped output (``offconv doctor > out.txt``, ``| less`` in Git Bash) would be
+      written in the ANSI code page (cp1254 on a Turkish system), which turns ``ö ş ğ ı`` into
+      mojibake for every UTF-8 reader.  Such a stream is switched to UTF-8 - unless the user chose
+      an encoding explicitly with ``PYTHONIOENCODING``.  A real console is left alone: Python
+      already writes to it through the wide-character console API.
+    * Never let an unencodable character kill a command: a cp1254 console cannot encode ``->``
+      arrows, ``…`` or emoji, which appear in preset names, route descriptions and file names.
+      Replacing them beats a ``UnicodeEncodeError`` in the middle of a batch.
+
+    *streams* defaults to ``sys.stdout`` and ``sys.stderr``; either may be ``None`` in the windowed
+    (pythonw) build, which is skipped.
     """
-    for stream in (sys.stdout, sys.stderr):
+    explicit = bool(os.environ.get("PYTHONIOENCODING"))
+    for stream in streams or (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
+        kwargs: dict[str, str] = {"errors": "replace"}
+        if not explicit and not _is_tty(stream):
+            kwargs["encoding"] = "utf-8"
         try:
-            reconfigure(errors="replace")
-        except (ValueError, OSError):      # pragma: no cover - a closed or exotic stream
+            reconfigure(**kwargs)
+        except (ValueError, OSError, LookupError):   # pragma: no cover - a closed or exotic stream
             continue
 
 

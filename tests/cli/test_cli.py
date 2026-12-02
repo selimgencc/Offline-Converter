@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import types
@@ -1013,3 +1014,93 @@ def test_event_to_dict_is_json_safe(engine, fake_converters, tmp_path) -> None:
         payload = render.event_to_dict(event)
         json.dumps(payload)          # must never raise
         assert payload["event"] == event.kind
+
+
+# --------------------------------------------------------------------------- #
+# Console encoding: redirected output is UTF-8, real consoles are left alone
+# --------------------------------------------------------------------------- #
+
+TURKISH = "Dönüştürücüler: çığ, şöyle, İstanbul → \U0001f600"     # arrow and emoji: not in cp1254
+
+
+class _ConsoleWrapper(io.TextIOWrapper):
+    """A cp1254 stream that claims to be an interactive console."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def _cp1254_stream(cls=io.TextIOWrapper):
+    return cls(io.BytesIO(), encoding="cp1254", errors="strict", newline="\n")
+
+
+def _written(stream) -> bytes:
+    stream.flush()
+    return stream.buffer.getvalue()
+
+
+def test_redirected_stream_is_switched_to_utf8(monkeypatch) -> None:
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    stream = _cp1254_stream()
+    cli._harden_console(stream)
+    assert stream.encoding.lower().replace("_", "-") == "utf-8"
+    assert stream.errors == "replace"
+    stream.write(TURKISH + "\n")
+    assert _written(stream).decode("utf-8") == TURKISH + "\n"
+
+
+def test_real_console_keeps_its_encoding(monkeypatch) -> None:
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    stream = _cp1254_stream(_ConsoleWrapper)
+    cli._harden_console(stream)
+    assert stream.encoding == "cp1254"
+    assert stream.errors == "replace"
+    stream.write("ş →\n")          # the arrow is not in cp1254: replaced, not raised
+    assert _written(stream).decode("cp1254") == "ş ?\n"
+
+
+def test_explicit_pythonioencoding_is_respected(monkeypatch) -> None:
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1254")
+    stream = _cp1254_stream()
+    cli._harden_console(stream)
+    assert stream.encoding == "cp1254"
+    assert stream.errors == "replace"
+
+
+def test_harden_console_tolerates_missing_streams(monkeypatch) -> None:
+    """The windowed build has ``sys.stdout is None``; neither that nor a StringIO may break it."""
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    cli._harden_console()
+    cli._harden_console(None, io.StringIO())
+
+
+def test_redirected_doctor_output_is_utf8(context, monkeypatch) -> None:
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    out, err = _cp1254_stream(), _cp1254_stream()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    assert cli.main(["--lang", "tr", "doctor"], context=context) == cli.EXIT_OK
+    text = _written(out).decode("utf-8")
+    assert "Klasörler" in text and "Dönüştürücüler" in text
+
+
+def test_redirected_json_output_is_utf8(context, monkeypatch) -> None:
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    out = _cp1254_stream()
+    monkeypatch.setattr(sys, "stdout", out)
+    assert cli.main(["--lang", "tr", "doctor", "--json"], context=context) == cli.EXIT_OK
+    data = json.loads(_written(out).decode("utf-8"))
+    assert data["app"]["version"] == "2.0.0"
+
+
+def test_piped_process_output_is_utf8() -> None:
+    """A real child process whose stdout is a pipe (the ANSI code page by default) writes UTF-8."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+    code = ("import sys; from offconv.cli.main import _harden_console; _harden_console(); "
+            f"print({TURKISH!r}); print({TURKISH!r}, file=sys.stderr)")
+    completed = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env,
+                               timeout=120, check=False)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.decode("utf-8").strip() == TURKISH
+    assert completed.stderr.decode("utf-8").strip() == TURKISH
