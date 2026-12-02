@@ -13,7 +13,7 @@ from typing import Any
 
 from offconv import paths
 from offconv.backends import office
-from offconv.core import errors
+from offconv.core import companions, errors
 from offconv.core import formats as F
 from offconv.core.converter import Arity, Capability, ConvertContext, Converter, ConvertResult, Fidelity
 from offconv.core.options import OptionSpec, OptionsSchema
@@ -104,6 +104,7 @@ class OfficeExcelConverter(Converter):
         ctx.progress(0.05)
         src = office.scratch_copy(ctx, source)
         warnings: list[str] = []
+        side: list[Path] = []
 
         workbook = app.open_workbook(src, password=str(opts.get("password") or "") or None, timeout=timeout,
                                      cancel=ctx.cancel)
@@ -116,11 +117,14 @@ class OfficeExcelConverter(Converter):
                 outputs, info = self._export_fixed(ctx, app, workbook, target, opts, timeout, warnings)
             else:
                 outputs, info = self._save_as(ctx, app, workbook, target, timeout, warnings)
+                if target == "html":
+                    # the sheets and images live in ``<name>.files`` / ``<name>_files``: committed too
+                    side = companions.find_side_folders(outputs[0])
         finally:
             app.close_workbook(workbook)
 
         ctx.progress(1.0)
-        return ConvertResult(outputs, warnings=warnings, info=info)
+        return ConvertResult(outputs, warnings=warnings, info=info, companions=side)
 
     # -------------------------------------------------------------- exports
     def _export_fixed(self, ctx: ConvertContext, app: Any, workbook: Any, target: str, opts: dict[str, Any],
@@ -213,8 +217,6 @@ class OfficeExcelConverter(Converter):
         app.call(run, timeout=timeout, cancel=ctx.cancel)
         ctx.progress(0.9)
         _require_output(out)
-        if target == "html" and _has_assets_folder(out):
-            warnings.append("office.warn.html_assets")
         return ([out], {"route_note": f"excel.saveas.{target}"})
 
     # --------------------------------------------------------------- sheets
@@ -290,14 +292,6 @@ def _safe(name: str) -> str:
     """A sheet name usable inside an output file name."""
     cleaned = "".join("_" if ch in '<>:"/\\|?*' else ch for ch in name).strip()
     return cleaned or "sheet"
-
-
-def _has_assets_folder(out: Path) -> bool:
-    for suffix in (".files", "_files"):
-        folder = Path(paths.fs_path(out.parent / (out.stem + suffix)))
-        if folder.is_dir() and any(folder.iterdir()):
-            return True
-    return False
 
 
 def _require_output(out: Path) -> None:

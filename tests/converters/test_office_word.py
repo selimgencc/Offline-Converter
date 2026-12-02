@@ -271,7 +271,19 @@ def test_html_is_written_as_utf8(converter, run_word, fixture) -> None:
     raw = Path(result.outputs[0]).read_bytes()
     text = raw.decode("utf-8")                       # must not raise
     assert "charset=utf-8" in text.lower()
-    assert "office.warn.html_assets" in result.warnings   # the images folder is not committed
+    assert "office.warn.html_assets" not in result.warnings
+
+
+@pytest.mark.office
+def test_html_hands_the_images_folder_to_the_engine(converter, run_word, fixture) -> None:
+    """The ``<page>_files`` folder is listed as a companion so the engine commits it with the page."""
+    result = run_word(converter, fixture("sample.docx"), "html")
+    page = Path(result.outputs[0])
+    assert result.companions, "sample.docx has an image: Word must write a companion folder"
+    for folder in map(Path, result.companions):
+        assert folder.is_dir() and any(folder.iterdir())
+        assert folder.name.startswith(page.stem)
+        assert folder.name.encode("ascii") in page.read_bytes()
 
 
 @pytest.mark.office

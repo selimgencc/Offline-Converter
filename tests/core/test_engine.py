@@ -776,3 +776,147 @@ def test_a_per_sheet_csv_in_cp1254_reaches_done(real_engine, fixture, tmp_path) 
         assert verify_output(path, "csv", {"output_encoding": "cp1254"}) == []
     assert "şehir" in files[0].read_bytes().decode("cp1254")
     assert real_engine.temp_leftovers(tmp_path / "out") == []
+
+
+# --------------------------------------------------------------------------- #
+# Companion folders (the ``<page>_files`` folder of a Word / Excel HTML export)
+# --------------------------------------------------------------------------- #
+
+PNG_BYTES = b"\x89PNG\r\n\x1a\n fake image"
+
+
+def html_with_side_folder(suffix: str = "_files", *, empty_page: bool = False):
+    """Mimic Word's filtered HTML: a scratch page plus ``<scratch stem><suffix>`` pointing back at it."""
+    def behavior(self, ctx, inputs, target, op, opts):
+        return _write_html_with_side_folder(ctx, suffix, empty_page)
+    return behavior
+
+
+def _write_html_with_side_folder(ctx, suffix: str, empty_page: bool):
+    from offconv.core.converter import ConvertResult
+
+    page = ctx.scratch(".html")
+    folder = page.parent / (page.stem + suffix)
+    Path(paths.fs_path(folder)).mkdir()
+    (Path(paths.fs_path(folder)) / "image001.png").write_bytes(PNG_BYTES)
+    (Path(paths.fs_path(folder)) / "filelist.xml").write_text(
+        f'<xml><o:MainFile HRef="../{page.name}"/><o:File HRef="image001.png"/></xml>', encoding="utf-8")
+    body = "" if empty_page else (
+        f'<html><head><meta charset="utf-8"><link rel=File-List href="{folder.name}/filelist.xml"></head>'
+        f'<body><p>merhaba</p><img src="{folder.name}/image001.png"></body></html>')
+    Path(paths.fs_path(page)).write_text(body, encoding="utf-8")
+    return ConvertResult([page], companions=[folder])
+
+
+@pytest.fixture
+def html_side(engine, fake_converters):
+    engine.registry.register(fake_converters.make("office_word", ["txt"], "html", behavior=html_with_side_folder()))
+    return engine
+
+
+def _referenced_folder(page: Path) -> Path:
+    """The folder the page's ``<img src>`` points at, resolved like a browser would."""
+    import re
+    from urllib.parse import unquote
+
+    src = re.search(r'<img src="([^"]+)"', page.read_text(encoding="utf-8")).group(1)
+    return page.parent / Path(unquote(src)).parent
+
+
+def test_the_side_folder_travels_with_the_page(html_side, make_txt, tmp_path) -> None:
+    (job,) = html_side.run([make_txt()], "html")
+    assert job.state is JobState.DONE, job.message
+    page, folder = tmp_path / "a.html", tmp_path / "a_files"
+    assert job.outputs == (page,)
+    assert (folder / "image001.png").read_bytes() == PNG_BYTES
+    assert _referenced_folder(page) == folder
+    assert 'href="a_files/filelist.xml"' in page.read_text(encoding="utf-8")
+    assert 'HRef="../a.html"' in (folder / "filelist.xml").read_text(encoding="utf-8")
+    assert job.warnings == ()
+    assert html_side.temp_leftovers(tmp_path) == []
+    assert not (html_side.session_tmp / job.id).exists()
+
+
+def test_a_dotted_side_folder_keeps_its_suffix(engine, fake_converters, make_txt, tmp_path) -> None:
+    engine.registry.register(fake_converters.make("office_word", ["txt"], "html",
+                                                  behavior=html_with_side_folder(".files")))
+    (job,) = engine.run([make_txt()], "html")
+    assert job.state is JobState.DONE, job.message
+    assert (tmp_path / "a.files" / "image001.png").is_file()
+    assert _referenced_folder(tmp_path / "a.html") == tmp_path / "a.files"
+
+
+def test_a_renamed_page_renames_its_side_folder(html_side, make_txt, tmp_path) -> None:
+    (tmp_path / "a.html").write_text("older page", encoding="utf-8")
+    (tmp_path / "a_files").mkdir()
+    (tmp_path / "a_files" / "old.png").write_bytes(b"old")
+    (job,) = html_side.run([make_txt()], "html")
+    assert job.state is JobState.DONE, job.message
+    page, folder = tmp_path / "a (1).html", tmp_path / "a (1)_files"
+    assert job.outputs == (page,)
+    assert (folder / "image001.png").read_bytes() == PNG_BYTES
+    assert _referenced_folder(page) == folder
+    assert 'src="a%20(1)_files/image001.png"' in page.read_text(encoding="utf-8")
+    assert 'HRef="../a%20(1).html"' in (folder / "filelist.xml").read_text(encoding="utf-8")
+    # the earlier export is left alone
+    assert (tmp_path / "a.html").read_text(encoding="utf-8") == "older page"
+    assert sorted(p.name for p in (tmp_path / "a_files").iterdir()) == ["old.png"]
+    assert html_side.temp_leftovers(tmp_path) == []
+
+
+def test_a_taken_folder_name_is_not_overwritten_under_rename(html_side, make_txt, tmp_path) -> None:
+    (tmp_path / "a_files").mkdir()                      # a stray folder without its page
+    (tmp_path / "a_files" / "keep.txt").write_text("mine", encoding="utf-8")
+    (job,) = html_side.run([make_txt()], "html")
+    assert job.state is JobState.DONE, job.message
+    page = tmp_path / "a.html"
+    assert _referenced_folder(page) == tmp_path / "a_files (1)"
+    assert (tmp_path / "a_files (1)" / "image001.png").is_file()
+    assert sorted(p.name for p in (tmp_path / "a_files").iterdir()) == ["keep.txt"]
+
+
+def test_overwrite_replaces_the_old_side_folder(html_side, make_txt, tmp_path) -> None:
+    (tmp_path / "a.html").write_text("older page", encoding="utf-8")
+    (tmp_path / "a_files").mkdir()
+    (tmp_path / "a_files" / "stale.png").write_bytes(b"old")
+    policy = OutputPolicy(collision=Collision.OVERWRITE)
+    (job,) = html_side.run([make_txt()], "html", output_policy=policy)
+    assert job.state is JobState.DONE, job.message
+    assert sorted(p.name for p in (tmp_path / "a_files").iterdir()) == ["filelist.xml", "image001.png"]
+    assert _referenced_folder(tmp_path / "a.html") == tmp_path / "a_files"
+    assert html_side.temp_leftovers(tmp_path) == []
+
+
+def test_a_non_ascii_page_name_is_percent_encoded(html_side, make_txt, tmp_path) -> None:
+    (job,) = html_side.run([make_txt("İnsan Etkileşimi.txt")], "html")
+    assert job.state is JobState.DONE, job.message
+    page = tmp_path / "İnsan Etkileşimi.html"
+    folder = tmp_path / "İnsan Etkileşimi_files"
+    assert (folder / "image001.png").is_file()
+    text = page.read_text(encoding="utf-8")
+    assert "%C4%B0nsan%20Etkile%C5%9Fimi_files/image001.png" in text
+    assert _referenced_folder(page) == folder
+
+
+def test_two_pages_in_one_batch_keep_their_own_folders(html_side, make_txt, tmp_path) -> None:
+    a = make_txt("dir_a/x.txt", "A\n")
+    b = make_txt("dir_b/x.txt", "B\n")
+    policy = OutputPolicy(mode=OutputMode.FIXED_DIR, base_dir=tmp_path / "out", mirror_tree=False)
+    jobs = html_side.run([a, b], "html", output_policy=policy)
+    assert all(j.state is JobState.DONE for j in jobs)
+    out = tmp_path / "out"
+    assert sorted(p.name for p in out.iterdir()) == ["x (1).html", "x (1)_files", "x.html", "x_files"]
+    for job in jobs:
+        page = job.outputs[0]
+        assert _referenced_folder(page) == out / (page.stem + "_files")
+    assert html_side.temp_leftovers(out) == []
+
+
+def test_a_failed_verification_leaves_no_side_folder(engine, fake_converters, make_txt, tmp_path) -> None:
+    engine.registry.register(fake_converters.make("office_word", ["txt"], "html",
+                                                  behavior=html_with_side_folder(empty_page=True)))
+    (job,) = engine.run([make_txt()], "html")
+    assert job.state is JobState.FAILED
+    assert job.error.kind == "verify"
+    assert not (tmp_path / "a.html").exists() and not (tmp_path / "a_files").exists()
+    assert engine.temp_leftovers(tmp_path) == []

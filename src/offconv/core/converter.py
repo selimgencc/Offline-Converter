@@ -76,11 +76,17 @@ class ProgressParser(Protocol):
 
 @dataclass
 class ConvertResult:
-    """What a converter hands back; the engine commits ``outputs`` to their final names."""
+    """What a converter hands back; the engine commits ``outputs`` to their final names.
+
+    ``companions`` are folders that belong to the single output (the ``<page>_files`` folder of an
+    HTML export): the engine commits them next to it under the output's final name and rewrites the
+    page's references to them (:mod:`offconv.core.companions`).
+    """
 
     outputs: list[Path]
     warnings: list[str] = field(default_factory=list)
     info: dict[str, Any] = field(default_factory=dict)
+    companions: list[Path] = field(default_factory=list)
 
 
 class ConvertContext:

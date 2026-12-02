@@ -496,6 +496,7 @@ class ConvertResult:
     outputs: list[Path]               # produced files (temp locations allowed); engine commits them
     warnings: list[str] = field(default_factory=list)
     info: dict[str, Any] = field(default_factory=dict)   # {"pages": 12, "duration": 3.2, "route_note": "..."}
+    companions: list[Path] = field(default_factory=list)  # folders that travel with the single output (HTML `<page>_files`)
 
 class ConvertContext:
     job_id: str
@@ -680,7 +681,7 @@ Template fields: `{stem} {ext} {src_ext} {target} {parent} {date} {time} {n} {in
 
 Planning happens in `engine.submit()` BEFORE any work: every job gets `planned_outputs` with the collision policy applied against the file system and against other planned outputs in the same batch (RENAME appends ` (1)`, ` (2)` like the legacy app; SKIP marks the job `SKIPPED` with message "Output exists"). The queue shows the final name in the row and F2 edits it (re-validated).
 
-Commit: converters may write anywhere under `ctx.tmpdir` (Office converters MUST — short ASCII paths) or directly to `ctx.temp_output(final)` = `<dest_dir>/<stem>.offconv-tmp-<jobid>.<ext>` (same volume, correct extension). ONE_TO_MANY uses a temp directory `<dest_dir>/<name>.offconv-tmp-<jobid>/`. The engine moves each produced file to its temp sibling if it is not already there (`shutil.move`, cross-volume safe), then `os.replace(temp, final)`. On failure/cancel every `*.offconv-tmp-*` of that job is deleted; a startup sweep deletes stale ones older than 1 day in the last 50 output folders recorded in history.
+Commit: converters may write anywhere under `ctx.tmpdir` (Office converters MUST — short ASCII paths) or directly to `ctx.temp_output(final)` = `<dest_dir>/<stem>.offconv-tmp-<jobid>.<ext>` (same volume, correct extension). ONE_TO_MANY uses a temp directory `<dest_dir>/<name>.offconv-tmp-<jobid>/`. The engine moves each produced file to its temp sibling if it is not already there (`shutil.move`, cross-volume safe), then `os.replace(temp, final)`. A ONE_TO_ONE result may name `companions` (the `<page>_files` / `<page>.files` folder of a Word / Excel HTML export): each is staged as `<dest_dir>/<final stem><suffix>.offconv-tmp-<jobid>/`, the scratch names inside the page and inside the folder's text files are rewritten to the final names (percent-encoded), and the folder is committed just before the page - so a page renamed for a conflict (`report (1).html`) gets `report (1)_files`. A companion name already taken on disk is overwritten only under the `overwrite` policy; otherwise it gets the next free ` (n)` name and the page points at that. On failure/cancel every `*.offconv-tmp-*` of that job is deleted; a startup sweep deletes stale ones older than 1 day in the last 50 output folders recorded in history.
 
 Verification (`verify.verify_output(path, format_id, expect: dict) -> list[str]`), run in state `VERIFYING` before commit: exists; size > 0; `sniff.detect` matches the target format when the format has magic; PDF: `page_count >= 1` (and `== expect["pages"]` when known); images: `Image.open().verify()`; audio/video: `ffprobe` duration > 0 when ffprobe is available (skipped otherwise); zip/7z/tar: open and list; text/data: decode/parse back (json/yaml/toml/xml/csv first row). Problems -> `FAILED` with `errors.verify_failed(...)`.
 

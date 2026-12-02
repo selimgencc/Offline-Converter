@@ -23,7 +23,7 @@ from typing import Any
 
 from offconv import paths
 from offconv.backends import office
-from offconv.core import errors
+from offconv.core import companions, errors
 from offconv.core import formats as F
 from offconv.core.converter import Capability, ConvertContext, Converter, ConvertResult, Fidelity
 from offconv.core.options import OptionSpec, OptionsSchema, parse_pages
@@ -156,12 +156,12 @@ class OfficeWordConverter(Converter):
             app.close_document(document)
 
         ctx.progress(0.95)
-        if target == "html" and _has_assets_folder(out):
-            warnings.append("office.warn.html_assets")
         _require_output(out)
+        # filtered HTML puts the images in ``<name>.files`` / ``<name>_files``: the engine commits it too
+        side = companions.find_side_folders(out) if target == "html" else []
         ctx.progress(1.0)
         info["route_note"] = "word.reflow" if reflow else f"word.{target}"
-        return ConvertResult([out], warnings=warnings, info=info)
+        return ConvertResult([out], warnings=warnings, info=info, companions=side)
 
     # -------------------------------------------------------------- exports
     def _export_fixed(self, ctx: ConvertContext, app: Any, document: Any, out: Path, target: str,
@@ -254,15 +254,6 @@ def _timeout(ctx: ConvertContext, limit: float) -> float:
     """The step watchdog: the engine's budget, never longer than this edge's own limit."""
     budget = float(ctx.timeout_s) if ctx.timeout_s else float(limit)
     return min(budget, float(limit))
-
-
-def _has_assets_folder(out: Path) -> bool:
-    """Word's filtered HTML puts images in ``<name>.files`` / ``<name>_files`` next to the page."""
-    for suffix in (".files", "_files"):
-        folder = Path(paths.fs_path(out.parent / (out.stem + suffix)))
-        if folder.is_dir() and any(folder.iterdir()):
-            return True
-    return False
 
 
 def _require_output(out: Path) -> None:
