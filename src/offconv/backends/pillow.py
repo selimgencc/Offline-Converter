@@ -246,10 +246,8 @@ def tiff_exif(exif: bytes) -> bytes:
     A JPEG EXIF block carries an ``ExifIFD`` pointer (and often GPS / Interop pointers) whose
     offsets mean nothing once the block is written into a new TIFF; libtiff rejects them and
     Pillow turns that into ``RuntimeError("Error setting from dictionary")``.  Everything else
-    (Make, Model, Software, DateTime, Orientation, ...) survives.
-
-    Not applied by :func:`metadata_kwargs` yet: the images converter still relies on its
-    retry-without-metadata path, whose test asserts the "metadata dropped" warning.
+    (Make, Model, Software, DateTime, Orientation, ...) survives.  :func:`save_kwargs` applies it
+    to every TIFF save that keeps metadata.
     """
     from PIL import Image
 
@@ -358,6 +356,8 @@ def save_kwargs(target: str, opts: dict[str, Any] | None = None, image: Any = No
             kwargs["duration"] = duration
     if fid in ("jpg", "png", "webp", "tiff", "avif", "heic", "heif"):
         kwargs.update(metadata_kwargs(image, values))
+        if fid == "tiff" and kwargs.get("exif"):
+            kwargs["exif"] = tiff_exif(kwargs["exif"])
     return kwargs
 
 
