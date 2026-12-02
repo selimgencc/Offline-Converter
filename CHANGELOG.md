@@ -2,7 +2,7 @@
 
 All notable changes to Offline Converter. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] — unreleased
+## [2.0.0] — 2026-12-02
 
 A rewrite. Version 1 was a single script that turned Office files into PDFs; version 2 is a
 general offline converter with a desktop window, a command line and Windows integration.

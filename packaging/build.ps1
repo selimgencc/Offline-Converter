@@ -42,6 +42,11 @@
 .PARAMETER SkipZip
   Stop after the smoke tests; do not produce the zips.
 
+.PARAMETER SkipSmoke
+  Do not run the frozen smoke tests of step 6.  Only for a machine whose
+  Smart App Control / App Control policy refuses to start the freshly built,
+  unsigned executables; a warning is printed and the zips are still built.
+
 .EXAMPLE
   packaging\build.ps1 -NoVenv -SkipTests
 .EXAMPLE
@@ -55,6 +60,7 @@ param(
     [switch]$WithPdf2docx,
     [switch]$SkipTests,
     [switch]$SkipZip,
+    [switch]$SkipSmoke,
     [string]$Version = ""
 )
 
@@ -281,6 +287,11 @@ if ($NoFfmpeg) {
 # 6. Smoke tests on the frozen build
 # --------------------------------------------------------------------------- #
 
+if ($SkipSmoke) {
+    Write-Step "6/7 Smoke tests (SKIPPED: -SkipSmoke)"
+    Write-Host "   WARNING: the frozen executables were not started. Smoke-test them on" -ForegroundColor Yellow
+    Write-Host "   another machine (or in CI) before publishing these zips." -ForegroundColor Yellow
+} else {
 Write-Step "6/7 Smoke tests"
 
 Invoke-Step "offconv.exe doctor" $cliExe @("doctor")
@@ -375,6 +386,8 @@ if ((-not $SkipTests) -and (Test-Path -LiteralPath $frozenTest)) {
         Remove-Item Env:\OFFCONV_FROZEN_DIST -ErrorAction SilentlyContinue
     }
 }
+
+}   # end of: if (-not $SkipSmoke)
 
 # --------------------------------------------------------------------------- #
 # 7. Zips

@@ -7,10 +7,7 @@ and fonts — 17 converters, ~2,600 source/target routes, one window.
 No upload, no account, no telemetry, no background service. Everything runs on your machine,
 including the parts that need Microsoft Office or ffmpeg.
 
-<!-- Screenshot placeholder: add docs/screenshot.png (main window with a queue of PPTX -> PDF jobs). -->
-![Offline Converter main window](docs/screenshot.png)
-
-> **Note** — the screenshot above is a placeholder; drop `docs/screenshot.png` into the repo to fill it in.
+<!-- Screenshot: add docs/screenshot.png once the v2.1 interface refresh lands. -->
 
 ---
 
@@ -52,6 +49,11 @@ backends you actually have.
 *"Windows protected your PC"*. Click **More info → Run anyway**. That prompt appears once per
 downloaded copy. (If you would rather not trust a stranger's binary — reasonable — build it
 yourself from source; see [Building it yourself](#building-it-yourself).)
+
+**Smart App Control.** On Windows 11 with Smart App Control turned on, unsigned executables are
+blocked outright — there is no *Run anyway*. Until the release is code-signed, run it from source
+instead (see [Run from source](#run-from-source)); `offconv shell install --desktop` from a
+source checkout creates a Desktop shortcut that starts it.
 
 **Upgrading** is replacing the folder: settings, presets and history live under `%APPDATA%`,
 not inside it. **Uninstalling** is *Settings → Integration → Remove all* (or
