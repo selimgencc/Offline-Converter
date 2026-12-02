@@ -326,7 +326,11 @@ class OutputPanel(QWidget):
 
     def _update_preview(self) -> None:
         name = self.preview_text()
-        self._preview.setText(name or t("forms.output.no_preview"))
+        shown = name
+        if name and self.mode() is OutputMode.SUBDIR:
+            # the subfolder is part of what the user is choosing here, so show it in the example
+            shown = f"{self.policy().subdir_name}/{name}"
+        self._preview.setText(shown or t("forms.output.no_preview"))
         theme.set_property(self._preview, "empty", not name)
         self._preview.setToolTip(name)
 

@@ -217,3 +217,11 @@ def test_the_preview_provider_wins_over_set_preview(panel, tmp_path):
 def test_the_toggles_follow_set_toggles(panel):
     panel.set_toggles(True, False)
     assert panel.open_when_done() and not panel.sound_when_done()
+
+
+def test_the_subfolder_is_part_of_the_example(panel, tmp_path):
+    panel.set_preview(str(tmp_path / "notes.docx"), "pdf")
+    panel._subdir.setChecked(True)
+    panel._subdir_edit.setText("pdf-ler")
+    assert panel._preview.text() == "pdf-ler/notes.pdf"
+    assert panel.preview_text() == "notes.pdf"
