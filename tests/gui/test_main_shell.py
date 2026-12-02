@@ -307,3 +307,16 @@ def test_the_queue_header_only_shows_with_jobs(window, tmp_path):
     support.drain(window.bridge)
     window._refresh_status()
     assert not window.queue_header.isHidden()
+
+
+def test_adding_files_selects_the_first_group_so_the_pane_is_never_empty(window, tmp_path):
+    assert window._current_group is None
+    window.add_paths(support.make_files(tmp_path / "in", ["a.pptx", "b.pptx"]))
+    support.drain(window.bridge)
+    window.ensure_group_selected()          # what the queued single-shot does
+
+    groups = window.model.groups()
+    assert groups and window._current_group == groups[0]
+
+    window.ensure_group_selected()          # a chosen group stays chosen
+    assert window._current_group == groups[0]

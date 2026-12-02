@@ -75,10 +75,12 @@ def test_the_preview_label_follows_the_template(panel, tmp_path):
     assert panel._preview.text().endswith("notes_pdf.pdf")
 
 
-def test_without_a_target_there_is_nothing_to_preview(panel):
+def test_without_a_target_the_example_uses_an_illustrative_file(panel):
+    """No group selected (or the Settings copy): show what the template does on a sample file."""
     panel.set_preview("notes.docx", "")
-    assert panel.preview_text() == ""
-    assert panel._preview.text() == i18n.t("forms.output.no_preview")
+    assert panel.preview_text() == "Rapor.pdf"
+    panel._template.setCurrentText("{stem}_{target}")
+    assert panel._preview.text() == "Rapor_pdf.pdf"
 
 
 def test_preview_name_is_pure(tmp_path):
@@ -211,7 +213,7 @@ def test_the_preview_provider_wins_over_set_preview(panel, tmp_path):
     panel._template.setCurrentText("{stem}_{target}")
     assert panel._preview.text() == "Rapor_pdf.pdf"
     panel.set_preview_provider(lambda: None)                 # nothing selected: fall back
-    assert panel.preview_text() == ""
+    assert panel.preview_text() == "Rapor_pdf.pdf"           # the illustrative sample
 
 
 def test_the_toggles_follow_set_toggles(panel):

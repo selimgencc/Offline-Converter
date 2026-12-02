@@ -170,6 +170,7 @@ class PresetEditorDialog(FormsDialog):
         self._output_row = OptionRow(self._output_override, output)
         output.body.addWidget(self._output_row)
         self._output = OutputPanel(output)
+        self._output.set_heading_visible(False)
         output.body.addWidget(self._output)
 
         # --- access

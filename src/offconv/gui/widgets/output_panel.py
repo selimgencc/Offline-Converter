@@ -311,7 +311,9 @@ class OutputPanel(QWidget):
             if provided is not None:
                 return provided
         if not self._preview_source or not self._preview_target:
-            return None
+            # Nothing queued yet (or the Settings / preset editor copy): still show what the template
+            # does, on an illustrative file, instead of a bare dash.
+            return (t("forms.output.sample_source"), "pdf", None, Arity.ONE_TO_ONE)
         return (self._preview_source, self._preview_target, self._preview_op, self._preview_arity)
 
     def preview_text(self) -> str:

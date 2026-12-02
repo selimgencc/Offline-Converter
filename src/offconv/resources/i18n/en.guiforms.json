@@ -128,6 +128,7 @@
   "forms.output.open_when_done": "Open the folder when done",
   "forms.output.same_dir": "Same folder",
   "forms.output.same_dir_help": "Each result is saved next to its source file.",
+  "forms.output.sample_source": "Report.docx",
   "forms.output.sound_when_done": "Play a sound when done",
   "forms.output.subdir": "Subfolder",
   "forms.output.subdir_help": "A folder with this name is created next to each source and the result goes there.",

@@ -128,6 +128,7 @@
   "forms.output.open_when_done": "Bitince klasörü aç",
   "forms.output.same_dir": "Aynı klasör",
   "forms.output.same_dir_help": "Her çıktı, kaynak dosyasının yanına kaydedilir.",
+  "forms.output.sample_source": "Rapor.docx",
   "forms.output.sound_when_done": "Bitince ses çal",
   "forms.output.subdir": "Alt klasör",
   "forms.output.subdir_help": "Her kaynağın yanında bu adla bir klasör açılır ve çıktı oraya kaydedilir.",

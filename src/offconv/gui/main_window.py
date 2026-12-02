@@ -526,6 +526,11 @@ class MainWindow(QMainWindow):
         self.view.changeTargetRequested.connect(self.change_target_for)
         self.view.detailsRequested.connect(self.show_job_details)
         self.view.groupSelected.connect(self.select_group)
+        # A pane that says "pick a group" right after a drop is a dead end: select the first group
+        # as soon as one exists, and a surviving one after removals.
+        self.model.rowsInserted.connect(self._schedule_group_autoselect)
+        self.model.rowsRemoved.connect(self._schedule_group_autoselect)
+        self.model.modelReset.connect(self._schedule_group_autoselect)
         self.drop_zone.filesDropped.connect(self.add_paths)
         self.drop_zone.presetChosen.connect(self.apply_preset_to_queue)
         self.drop_zone.presetFilesDropped.connect(
@@ -1224,6 +1229,23 @@ class MainWindow(QMainWindow):
         self.view.edit(index.siblingAtColumn(COL_OUTPUT))
 
     # ================================================================= targets
+    def _schedule_group_autoselect(self, *_args: Any) -> None:
+        QTimer.singleShot(0, self.ensure_group_selected)
+
+    def ensure_group_selected(self) -> None:
+        """Keep a group current while the queue has any, so the options pane is never empty."""
+        groups = self.model.groups()
+        current = self._current_group
+        if current is not None and current in groups:
+            return
+        if not groups:
+            if current is not None:
+                self.select_group(None)
+            return
+        first = groups[0]
+        self.view.setCurrentIndex(self.model.group_index(first))
+        self.select_group(first)
+
     def select_group(self, node: GroupNode | None) -> None:
         """A group (or one of its jobs) became current: feed the options pane."""
         self._current_group = node

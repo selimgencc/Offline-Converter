@@ -149,7 +149,7 @@ class SettingsDialog(FormsDialog):
         outer.addWidget(footer)
 
         self.load()
-        self.resize(940, 680)
+        self.resize(940, 740)   # the Integration page fits without scrolling
         self.setMinimumSize(760, 520)
         self.retranslate()
 
@@ -226,6 +226,7 @@ class SettingsDialog(FormsDialog):
         column = self._page("output")
         card = self._card(column, "forms.settings.card_output", icon="open-folder")
         self.output = OutputPanel(card)
+        self.output.set_heading_visible(False)     # the card already says what this is
         card.body.addWidget(self.output)
         card = self._card(column, "forms.settings.template_help", icon="info")
         self.template_help = QLabel(card)
