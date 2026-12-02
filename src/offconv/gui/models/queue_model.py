@@ -163,9 +163,15 @@ class QueueModel(QAbstractItemModel):
 
     def headerData(self, section: int, orientation: Qt.Orientation,
                    role: int = Qt.ItemDataRole.DisplayRole) -> Any:
-        if (orientation is Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole
-                and 0 <= section < COLUMN_COUNT):
+        if orientation is not Qt.Orientation.Horizontal or not 0 <= section < COLUMN_COUNT:
+            return None
+        if role == Qt.ItemDataRole.DisplayRole:
             return t(COLUMN_KEYS[section])
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            # Sizes are right-aligned numbers; their header sits over them.
+            horizontal = (Qt.AlignmentFlag.AlignRight if section == COL_SIZE
+                          else Qt.AlignmentFlag.AlignLeft)
+            return int(horizontal | Qt.AlignmentFlag.AlignVCenter)
         return None
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:
@@ -323,6 +329,32 @@ class QueueModel(QAbstractItemModel):
         failed = sum(1 for s in snapshots if s.state is JobState.FAILED)
         running = sum(1 for s in snapshots if s.state.active)
         return t("gui.status.counts", done=done, total=len(snapshots), running=running, failed=failed)
+
+    def group_counts(self, node: GroupNode) -> dict[str, Any]:
+        """Per-state counts of a group plus its size and mean progress (the group card's summary)."""
+        snapshots = [self._jobs[j] for j in node.job_ids if j in self._jobs]
+        counts: dict[str, Any] = {"total": len(snapshots), "done": 0, "failed": 0, "running": 0,
+                                  "queued": 0, "cancelled": 0, "skipped": 0,
+                                  "size": sum(s.size_in for s in snapshots),
+                                  "fraction": self.group_progress(node) or 0.0}
+        for snapshot in snapshots:
+            if snapshot.state is JobState.DONE:
+                counts["done"] += 1
+            elif snapshot.state is JobState.FAILED:
+                counts["failed"] += 1
+            elif snapshot.state is JobState.CANCELLED:
+                counts["cancelled"] += 1
+            elif snapshot.state is JobState.SKIPPED:
+                counts["skipped"] += 1
+            elif snapshot.state.active:
+                counts["running"] += 1
+            else:
+                counts["queued"] += 1
+        return counts
+
+    def pending_count(self) -> int:
+        """Jobs that a press of *Dönüştür* would run (queued or waiting)."""
+        return sum(1 for s in self._jobs.values() if s.state in (JobState.QUEUED, JobState.WAITING))
 
     def group_progress(self, node: GroupNode) -> float | None:
         """Mean progress of the group's jobs (terminal jobs count as 1.0)."""
