@@ -588,6 +588,47 @@ def scratch_output(ctx: ConvertContext, suffix: str) -> Path:
     return ctx.scratch(suffix)
 
 
+#: Signature of an OLE compound file (CFB) - the container of legacy Office files and of encrypted OOXML.
+CFB_MAGIC = bytes.fromhex("d0cf11e0a1b11ae1")
+#: Directory entry names (UTF-16LE) of the streams an "Encrypt with Password" OOXML file is made of.
+ENCRYPTED_OOXML_STREAMS = ("EncryptionInfo".encode("utf-16-le"), "EncryptedPackage".encode("utf-16-le"))
+_SCAN_CHUNK = 1 << 20
+
+
+def is_encrypted_ooxml(path: Path | str) -> bool:
+    """True when *path* is a password-encrypted ``docx`` / ``xlsx`` / ``pptx`` (and their variants).
+
+    Office does not encrypt *inside* the zip: an encrypted OOXML file is an OLE compound file that
+    holds an ``EncryptionInfo`` and an ``EncryptedPackage`` stream.  Both names are looked for in the
+    compound file's directory, so a legacy ``.doc`` / ``.xls`` (also CFB) is never a false positive.
+    Opening such a file without a password either fails or - PowerPoint - shows a password prompt that
+    blocks the hidden instance until the watchdog kills it, so the converters check first.
+    """
+    pending = set(ENCRYPTED_OOXML_STREAMS)
+    overlap = max(len(name) for name in pending) - 1
+    try:
+        with Path(paths.fs_path(Path(path))).open("rb") as handle:
+            if handle.read(len(CFB_MAGIC)) != CFB_MAGIC:
+                return False
+            tail = b""
+            while pending:
+                chunk = handle.read(_SCAN_CHUNK)
+                if not chunk:
+                    break
+                window = tail + chunk
+                pending = {name for name in pending if name not in window}
+                tail = window[-overlap:]
+    except OSError:
+        return False
+    return not pending
+
+
+def _refuse_encrypted(path: Path | str, password: str | None, *, hint: str = "", option: str = "password") -> None:
+    """Fail fast with ``office_password`` for an encrypted OOXML file opened without a password."""
+    if not password and is_encrypted_ooxml(path):
+        raise errors.office_password(f"{path}: encrypted Office Open XML package", hint=hint, option=option)
+
+
 def com_path(path: Path | str) -> str:
     r"""The string form Office accepts: absolute, without the ``\\?\`` long-path prefix.
 
@@ -836,6 +877,7 @@ class WordApp(OfficeApp):
         Argument order: ``FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument,
         PasswordTemplate, Revert, WritePasswordDocument, WritePasswordTemplate, Format, Encoding, Visible``.
         """
+        _refuse_encrypted(path, password)
         self.ensure_started()
         target = com_path(path)
         return self.call(
@@ -902,7 +944,10 @@ class PowerPointApp(OfficeApp):
         """``Presentations.Open`` read-only and window-less (rule 6), positional as COM requires.
 
         Argument order: ``FileName, ReadOnly, Untitled, WithWindow`` (all ``msoTrue`` / ``msoFalse``).
+        There is no password option for presentations: an encrypted deck is refused before PowerPoint
+        can show its password prompt.
         """
+        _refuse_encrypted(path, None, hint=t("office.err.password_ppt_hint"), option="")
         self.ensure_started()
         target = com_path(path)
         read = MSO.msoTrue if read_only else MSO.msoFalse
@@ -940,6 +985,7 @@ class ExcelApp(OfficeApp):
 
         Argument order: ``Filename, UpdateLinks, ReadOnly, Format, Password`` (``None`` skips a slot).
         """
+        _refuse_encrypted(path, password)
         self.ensure_started()
         target = com_path(path)
         if password:

@@ -9,6 +9,7 @@
   "office.err.no_sheet_hint": "\"all\", \"active\" ya da var olan bir sayfa adı yazın.",
   "office.err.page_range": "\"{pages}\" sayfa aralığı bu belgeye uymuyor.",
   "office.err.page_range_hint": "Belgenin sayfa sayısı içinde 1-3,7 gibi bir aralık yazın.",
+  "office.err.password_ppt_hint": "Şifreyi PowerPoint'te kaldırıp (Dosya > Bilgi > Sunuyu Koru) yeniden deneyin.",
   "office.err.slide_range": "\"{pages}\" slayt aralığı bu sunuma uymuyor.",
   "office.err.slide_range_hint": "Sunumda {count} slayt var; 1-3,7 gibi bir aralık yazın.",
   "office.label.mupdf_pdf": "PDF (temel)",

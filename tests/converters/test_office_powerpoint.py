@@ -283,6 +283,18 @@ def test_a_slide_range_exports_only_those_slides(converter, run_ppt, lecture_dec
     assert result.info["slide_range"] == "2-4"
 
 
+def test_a_bad_slide_range_is_bad_page_range() -> None:
+    from offconv.converters.office_powerpoint import _parse_slides
+    from offconv.core.errors import ConversionError
+
+    assert _parse_slides("2-4", SLIDES) == [2, 3, 4]
+    with pytest.raises(ConversionError) as excinfo:
+        _parse_slides("40-50", SLIDES)
+    err = excinfo.value
+    assert err.code == "bad_page_range" and err.kind == "input"
+    assert err.extra == {"option": "pages", "value": "40-50"} and str(SLIDES) in err.hint
+
+
 @pytest.mark.office
 def test_an_impossible_slide_range_fails_cleanly(converter, run_ppt, lecture_deck) -> None:
     from offconv.core.errors import ConversionError

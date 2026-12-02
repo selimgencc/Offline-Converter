@@ -48,6 +48,49 @@ def test_the_workbook_family_reaches_every_designed_target(converter) -> None:
     assert converter.capability_for("xlsx", "xlsx") is None        # no identity conversion
 
 
+class _DirectApp:
+    """Runs ``app.call(fn)`` inline - enough to drive the sheet resolution without COM."""
+
+    def call(self, fn, **_kw):
+        return fn()
+
+
+class _Sheet:
+    def __init__(self, name: str) -> None:
+        self.Name = name
+
+
+class _Worksheets:
+    def __init__(self, names: list[str]) -> None:
+        self._sheets = [_Sheet(n) for n in names]
+        self.Count = len(names)
+
+    def __call__(self, index: int) -> _Sheet:
+        return self._sheets[index - 1]
+
+
+class _Workbook:
+    def __init__(self, names: list[str]) -> None:
+        self.Worksheets = _Worksheets(names)
+
+
+def test_a_missing_sheet_is_sheet_not_found(converter) -> None:
+    from types import SimpleNamespace
+
+    from offconv.core.errors import ConversionError
+
+    ctx = SimpleNamespace(cancel=None)
+    workbook = _Workbook(["Ocak", "Şubat"])
+    warnings: list[str] = []
+    chosen = converter._resolve_sheets(ctx, _DirectApp(), workbook, "Şubat, Mart", 5, warnings)
+    assert [s.Name for s in chosen] == ["Şubat"] and warnings == ["office.warn.sheet_missing"]
+    with pytest.raises(ConversionError) as excinfo:
+        converter._resolve_sheets(ctx, _DirectApp(), workbook, "Mart", 5, [])
+    err = excinfo.value
+    assert err.code == "sheet_not_found" and err.kind == "input"
+    assert err.extra == {"option": "sheets", "value": "Mart"} and "Ocak" in err.detail
+
+
 def test_csv_is_one_file_per_sheet_and_pdf_is_a_hub(converter) -> None:
     assert _capability(converter, "xlsx", "csv").arity is Arity.ONE_TO_MANY
     assert _capability(converter, "xlsx", "pdf").hub is True

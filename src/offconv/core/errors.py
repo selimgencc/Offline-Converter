@@ -177,9 +177,14 @@ def encrypted_pdf(detail: str = "") -> ConversionError:
                            code="pdf_encrypted", detail=detail)
 
 
-def office_password(detail: str = "") -> ConversionError:
-    return ConversionError(t("err.office_password"), hint=t("err.office_password_hint"), kind="input",
-                           code="office_password", detail=detail)
+def office_password(detail: str = "", hint: str = "", option: str = "password") -> ConversionError:
+    """The Office document is encrypted and the password is missing or wrong.
+
+    *option* names the option the GUI highlights; pass ``""`` when the converter has no password
+    option (PowerPoint), together with a *hint* that says what to do instead.
+    """
+    return ConversionError(t("err.office_password"), hint=hint or t("err.office_password_hint"), kind="input",
+                           code="office_password", detail=detail, extra={"option": option} if option else {})
 
 
 def archive_password(detail: str = "", message: str = "", hint: str = "") -> ConversionError:
@@ -198,12 +203,13 @@ def bad_page_range(spec: Any = "", detail: str = "", message: str = "", hint: st
                            extra={"option": option, "value": str(spec)})
 
 
-def sheet_not_found(sheet: Any = "", detail: str = "", message: str = "", hint: str = "") -> ConversionError:
-    """The workbook has no sheet (or table) with the requested name."""
+def sheet_not_found(sheet: Any = "", detail: str = "", message: str = "", hint: str = "",
+                    option: str = "sheet") -> ConversionError:
+    """The workbook has no sheet (or table) with the requested name (the GUI highlights *option*)."""
     return ConversionError(message or t("err.sheet_not_found", sheet=str(sheet)),
                            hint=hint or t("err.sheet_not_found_hint"), kind="input",
                            code="sheet_not_found", detail=detail,
-                           extra={"option": "sheet", "value": str(sheet)})
+                           extra={"option": option, "value": str(sheet)})
 
 
 def remux_incompatible(detail: str = "", message: str = "", hint: str = "") -> ConversionError:
@@ -218,6 +224,11 @@ def no_such_stream(detail: str = "", message: str = "", hint: str = "") -> Conve
     return ConversionError(message or t("err.no_such_stream"), hint=hint or t("err.no_such_stream_hint"),
                            kind="input", code="no_such_stream", detail=detail,
                            extra={"option": "stream"})
+
+
+def out_of_memory(detail: str = "") -> ConversionError:
+    return ConversionError(t("err.out_of_memory"), hint=t("err.out_of_memory_hint"), kind="generic",
+                           code="out_of_memory", detail=detail)
 
 
 def generic(detail: str = "", message: str | None = None) -> ConversionError:
@@ -235,6 +246,11 @@ HRESULT_DISCONNECTED = -2147417848
 HRESULT_CALL_REJECTED = -2147418111
 HRESULT_PPT_INVALID_REQUEST = -2147188160
 HRESULT_EXCEL_SAVE_FAILED = -2146827284
+#: Word run-time error 5408 ("The password is incorrect"), reported as the excepinfo ``scode``.
+SCODE_WORD_BAD_PASSWORD = -2146822880
+
+#: Words that mark a password failure in a COM description (English and Turkish Office builds).
+PASSWORD_WORDS = ("password", "parola", "şifre", "sifre")
 
 # hresult -> (message key, hint key, retryable, code)
 HRESULT_MAP: dict[int, tuple[str, str, bool, str]] = {
@@ -261,7 +277,8 @@ def map_hresult(hresult: int, description: str = "", backend: str | None = None)
     detail = f"HRESULT {hresult} (0x{hresult & 0xFFFFFFFF:08X})"
     if description:
         detail += f": {description}"
-    if "password" in description.lower():
+    lowered = description.lower()
+    if any(word in lowered for word in PASSWORD_WORDS) or hresult == SCODE_WORD_BAD_PASSWORD:
         return office_password(detail)
     entry = HRESULT_MAP.get(hresult)
     if entry is None:
@@ -279,18 +296,43 @@ def map_hresult(hresult: int, description: str = "", backend: str | None = None)
 # --------------------------------------------------------------------------- #
 
 # (regex, message key, hint key, retryable, code)
+#
+# Order matters: the first match wins.  The "where" failures (locked output, full disk) come before the
+# hardware-encoder pattern, whose words could otherwise match inside a file name.
 STDERR_PATTERNS: tuple[tuple[re.Pattern[str], str, str, bool, str], ...] = (
     (re.compile(r"Invalid data found when processing input|moov atom not found", re.IGNORECASE),
      "err.ffmpeg_invalid_media", "", False, "ffmpeg_invalid_media"),
     (re.compile(r"Unknown encoder '?(?P<enc>[\w-]+)'?|Encoder (?P<enc2>[\w-]+) not found", re.IGNORECASE),
      "err.ffmpeg_missing_encoder", "err.ffmpeg_missing_encoder_hint", False, "ffmpeg_missing_encoder"),
-    (re.compile(r"Cannot load nvcuda|No capable devices|Failed to initialise|Failed to initialize|"
-                r"No NVENC capable|hwaccel|qsv|nvenc|amf", re.IGNORECASE),
-     "err.ffmpeg_hw_unavailable", "err.ffmpeg_hw_unavailable_hint", True, "ffmpeg_hw_unavailable"),
+    # stream copy into a container that has no tag for the codec (``-c copy`` / remux)
+    (re.compile(r"codec not currently supported in container|Could not find tag for codec", re.IGNORECASE),
+     "err.remux_incompatible", "err.remux_incompatible_hint", False, "remux_incompatible"),
+    # ``-map 0:s:3`` on a file without that stream, or every optional map came up empty
+    (re.compile(r"Stream map '[^']*' matches no streams|Output file (?:#\d+ )?does not contain any stream",
+                re.IGNORECASE),
+     "err.no_such_stream", "err.no_such_stream_hint", False, "no_such_stream"),
+    # bsdtar / libarchive on an encrypted zip / rar / 7z entry
+    (re.compile(r"Passphrase required|Incorrect passphrase|Encrypted file is unsupported|"
+                r"Encryption is not supported", re.IGNORECASE),
+     "err.archive_password", "err.archive_password_hint", False, "archive_password"),
     (re.compile(r"Permission denied", re.IGNORECASE), "err.output_locked", "", False, "output_locked"),
     (re.compile(r"No space left on device", re.IGNORECASE), "err.disk_full", "", False, "disk_full"),
+    (re.compile(r"Cannot load nvcuda|No capable devices|No NVENC capable|"
+                r"Failed to initiali[sz]e (?:the )?(?:CUDA|NVENC|QSV|MFX|AMF|VAAPI|D3D11VA|DXVA2|hardware)|"
+                r"\b\w+_(?:nvenc|qsv|amf)\b", re.IGNORECASE),
+     "err.ffmpeg_hw_unavailable", "err.ffmpeg_hw_unavailable_hint", True, "ffmpeg_hw_unavailable"),
     (re.compile(r"No such file or directory", re.IGNORECASE), "err.input_missing", "", False, "input_missing"),
 )
+
+#: ``kind`` of the stderr codes that are not ``generic``.
+STDERR_KINDS = {
+    "output_locked": "output", "disk_full": "output",
+    "ffmpeg_invalid_media": "input", "input_missing": "input", "remux_incompatible": "input",
+    "no_such_stream": "input", "archive_password": "input",
+}
+
+#: The option the GUI highlights for a stderr code.
+STDERR_OPTIONS = {"remux_incompatible": "codec", "no_such_stream": "stream", "archive_password": "password"}
 
 
 def map_stderr(text: str, backend: str | None = None, returncode: int | None = None) -> ConversionError:
@@ -308,10 +350,11 @@ def map_stderr(text: str, backend: str | None = None, returncode: int | None = N
             kw["encoder"] = enc
         message = t(msg_key, **kw)
         hint = t(hint_key, **kw) if hint_key else ""
-        kind = "output" if code in ("output_locked", "disk_full") else "input" if code in (
-            "ffmpeg_invalid_media", "input_missing") else "generic"
-        return ConversionError(message, hint=hint, detail=detail, retryable=retryable, kind=kind, code=code,
-                               extra={"encoder": enc} if enc else {})
+        extra: dict[str, Any] = {"encoder": enc} if enc else {}
+        if code in STDERR_OPTIONS:
+            extra["option"] = STDERR_OPTIONS[code]
+        return ConversionError(message, hint=hint, detail=detail, retryable=retryable,
+                               kind=STDERR_KINDS.get(code, "generic"), code=code, extra=extra)
     label = t(f"backend.label.{backend}") if backend else t("err.process_generic_tool")
     message = t("err.process_failed", tool=label, code=returncode if returncode is not None else "?")
     return ConversionError(message, hint=t("err.generic_hint"), detail=detail, kind="generic", code="process_failed")
@@ -338,6 +381,19 @@ def com_hresult(exc: BaseException) -> int | None:
         args = getattr(exc, "args", ())
         if args and isinstance(args[0], int) and not isinstance(args[0], bool):
             return args[0]
+    return None
+
+
+def _com_scode(exc: BaseException) -> int | None:
+    """The ``scode`` of a COM excepinfo tuple (the application's own error number), if any."""
+    args = tuple(getattr(exc, "args", ()) or ())
+    details = getattr(exc, "details", None)
+    if details is None and len(args) >= 3:
+        details = args[2]
+    if isinstance(details, (list, tuple)) and len(details) >= 5:
+        value = details[-1]
+        if isinstance(value, int) and not isinstance(value, bool) and value:
+            return _signed(value)
     return None
 
 
@@ -377,14 +433,18 @@ def map_exception(exc: BaseException, backend: str | None = None) -> ConversionE
         return err
     hresult = com_hresult(exc)
     if hresult is not None:
+        if _com_scode(exc) == SCODE_WORD_BAD_PASSWORD:
+            hresult = SCODE_WORD_BAD_PASSWORD
         return map_hresult(hresult, _com_description(exc), backend)
+    if isinstance(exc, MemoryError):
+        return out_of_memory(_describe(exc))
     if isinstance(exc, PermissionError):
         return output_locked(_describe(exc))
     if isinstance(exc, FileNotFoundError):
         return input_missing(_describe(exc))
     if isinstance(exc, OSError):
         winerror = getattr(exc, "winerror", None)
-        if exc.errno == errno.ENOSPC or winerror == 112:
+        if exc.errno == errno.ENOSPC or winerror in (39, 112):     # ERROR_HANDLE_DISK_FULL / DISK_FULL
             return disk_full(_describe(exc))
         if winerror in (32, 33) or exc.errno == errno.EACCES:
             return output_locked(_describe(exc))
@@ -397,8 +457,6 @@ def map_exception(exc: BaseException, backend: str | None = None) -> ConversionE
     if ("password" in lowered or "encrypted" in lowered or "needs pass" in lowered) and (
             "pdf" in lowered or "mupdf" in lowered or "fitz" in lowered or backend == "pymupdf"):
         return encrypted_pdf(text)
-    if isinstance(exc, MemoryError):
-        return ConversionError(t("err.out_of_memory"), kind="generic", code="out_of_memory", detail=text)
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-4000:]
     return generic(detail=tb or text)
 

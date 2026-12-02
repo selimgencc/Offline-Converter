@@ -268,6 +268,15 @@ def test_an_impossible_page_range_is_an_input_error(fixture, run_op) -> None:
     with pytest.raises(ConversionError) as excinfo:
         run_op("pages", [fixture("sample.pdf")], pages="9-12")
     assert excinfo.value.kind == "input" and "9-12" in excinfo.value.message
+    assert excinfo.value.code == "bad_page_range"
+    assert excinfo.value.extra == {"option": "pages", "value": "9-12"}
+
+
+def test_a_bad_split_range_is_bad_page_range(fixture, run_op) -> None:
+    with pytest.raises(ConversionError) as excinfo:
+        run_op("split", [fixture("sample.pdf")], arity=Arity.ONE_TO_MANY, out="parts",
+               split_mode="ranges", pages="1-2,7-9")
+    assert excinfo.value.code == "bad_page_range"
 
 
 def test_rotate_turns_every_page(fixture, run_op) -> None:

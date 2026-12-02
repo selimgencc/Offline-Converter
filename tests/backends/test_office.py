@@ -813,3 +813,63 @@ def test_no_office_process_of_ours_survives(office_lane) -> None:
     assert not office.pid_alive(pid)
     assert all(r["pid"] != pid for r in office.recorded_pids())
     assert threading.active_count() < 50
+
+
+# --------------------------------------------------------------------------- #
+# Encrypted OOXML is refused before Office sees it (no COM needed)
+# --------------------------------------------------------------------------- #
+
+def _compound_file(path: Path, *names: str) -> Path:
+    """A minimal stand-in for an OLE compound file whose directory names *names*."""
+    body = bytearray(office.CFB_MAGIC + bytes(504))
+    for name in names:
+        body += bytes(300) + name.encode("utf-16-le") + bytes(64 - 2 * len(name))
+    path.write_bytes(bytes(body))
+    return path
+
+
+def test_is_encrypted_ooxml_needs_both_encryption_streams(tmp_path) -> None:
+    import zipfile
+
+    encrypted = _compound_file(tmp_path / "gizli.docx", "EncryptionInfo", "EncryptedPackage")
+    legacy = _compound_file(tmp_path / "eski.doc", "WordDocument", "1Table")
+    plain = tmp_path / "açık.docx"
+    with zipfile.ZipFile(plain, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+    assert office.is_encrypted_ooxml(encrypted)
+    assert not office.is_encrypted_ooxml(legacy)
+    assert not office.is_encrypted_ooxml(plain)
+    assert not office.is_encrypted_ooxml(tmp_path / "yok.docx")
+
+
+def test_is_encrypted_ooxml_finds_a_name_across_a_chunk_boundary(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(office, "_SCAN_CHUNK", 64)
+    path = _compound_file(tmp_path / "gizli.xlsx", "EncryptionInfo", "EncryptedPackage")
+    assert office.is_encrypted_ooxml(path)
+
+
+@pytest.mark.parametrize("cls, opener, option", [
+    (office.WordApp, "open_document", "password"),
+    (office.ExcelApp, "open_workbook", "password"),
+    (office.PowerPointApp, "open_presentation", None),
+])
+def test_an_encrypted_file_without_a_password_never_reaches_office(app_settings, tmp_path, monkeypatch,
+                                                                   cls, opener, option) -> None:
+    path = _compound_file(tmp_path / "gizli.bin", "EncryptionInfo", "EncryptedPackage")
+    app = cls(app_settings)
+    monkeypatch.setattr(app, "ensure_started", lambda: pytest.fail("Office must not be started"))
+    with pytest.raises(errors.ConversionError) as excinfo:
+        getattr(app, opener)(path)
+    err = excinfo.value
+    assert err.code == "office_password" and err.kind == "input" and err.hint
+    assert err.extra.get("option") == option
+
+
+def test_a_password_lets_an_encrypted_file_through_to_office(app_settings, tmp_path, monkeypatch) -> None:
+    path = _compound_file(tmp_path / "gizli.docx", "EncryptionInfo", "EncryptedPackage")
+    app = _stub_app(office.WordApp, app_settings)
+    started: list[bool] = []
+    monkeypatch.setattr(app, "ensure_started", lambda: started.append(True))
+    monkeypatch.setattr(app, "call", lambda fn, **_kw: "opened")
+    assert app.open_document(path, password="parola") == "opened"
+    assert started == [True]

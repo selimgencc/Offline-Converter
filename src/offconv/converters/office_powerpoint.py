@@ -372,9 +372,8 @@ def _parse_slides(spec: str, count: int) -> list[int]:
     try:
         return [index + 1 for index in parse_pages(spec, count)]
     except ValueError as exc:
-        raise errors.ConversionError(_tr("office.err.slide_range", pages=spec),
-                                     hint=_tr("office.err.slide_range_hint", count=count), detail=str(exc),
-                                     kind="input", code="generic") from exc
+        raise errors.bad_page_range(spec, detail=str(exc), message=_tr("office.err.slide_range", pages=spec),
+                                    hint=_tr("office.err.slide_range_hint", count=count)) from exc
 
 
 def _timeout(ctx: ConvertContext, limit: float) -> float:

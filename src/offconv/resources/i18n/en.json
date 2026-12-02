@@ -127,6 +127,7 @@
   "err.office_password_hint": "Enter the password in the options and retry.",
   "err.office_wrong_lane": "{app} cannot be used on the {lane} lane.",
   "err.out_of_memory": "Not enough memory to finish the conversion.",
+  "err.out_of_memory_hint": "Close other programs, or convert fewer or smaller files at once.",
   "err.output_exists": "Output exists (skipped by the collision policy).",
   "err.output_locked": "The output file is open in another program or the folder is read-only.",
   "err.pdf_encrypted": "The PDF is encrypted.",

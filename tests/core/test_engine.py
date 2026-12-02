@@ -920,3 +920,43 @@ def test_a_failed_verification_leaves_no_side_folder(engine, fake_converters, ma
     assert job.error.kind == "verify"
     assert not (tmp_path / "a.html").exists() and not (tmp_path / "a_files").exists()
     assert engine.temp_leftovers(tmp_path) == []
+
+
+# --------------------------------------------------------------------------- #
+# Where the output is written: OS failures keep their specific code
+# --------------------------------------------------------------------------- #
+
+def _raising(exc: BaseException):
+    def behavior(self, ctx, inputs, target, op, opts):
+        out = ctx.temp_output(ctx.planned_outputs[0])
+        Path(paths.fs_path(out)).write_bytes(b"half written")
+        raise exc
+
+    return behavior
+
+
+def _disk_full() -> OSError:
+    import errno
+
+    return OSError(errno.ENOSPC, "No space left on device")
+
+
+def _sharing_violation() -> OSError:
+    exc = OSError(13, "The process cannot access the file because it is being used by another process")
+    exc.winerror = 32
+    return exc
+
+
+@pytest.mark.parametrize("make_exc, code, kind", [
+    (_disk_full, "disk_full", "output"),
+    (_sharing_violation, "output_locked", "output"),
+    (lambda: PermissionError(13, "Access is denied"), "output_locked", "output"),
+    (MemoryError, "out_of_memory", "generic"),
+])
+def test_os_failures_during_a_step_keep_their_code(engine, fake_converters, make_txt, tmp_path,
+                                                   make_exc, code, kind) -> None:
+    engine.registry.register(fake_converters.make("text_markup", ["txt"], "md", behavior=_raising(make_exc())))
+    (job,) = engine.run([make_txt()], "md")
+    assert job.state is JobState.FAILED
+    assert job.error is not None and job.error.code == code and job.error.kind == kind
+    assert engine.temp_leftovers(tmp_path) == []

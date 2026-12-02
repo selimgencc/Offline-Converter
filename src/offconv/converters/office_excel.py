@@ -237,9 +237,9 @@ class OfficeExcelConverter(Converter):
                      for sheet in self._all_sheets(ctx, app, workbook, timeout)}
         chosen = [available[name] for name in names if name in available]
         if not chosen:
-            raise errors.ConversionError(_tr("office.err.no_sheet", sheet=", ".join(names)),
-                                         hint=_tr("office.err.no_sheet_hint"), kind="input", code="generic",
-                                         detail=f"available: {', '.join(available)}")
+            raise errors.sheet_not_found(", ".join(names), detail=f"available: {', '.join(available)}",
+                                         message=_tr("office.err.no_sheet", sheet=", ".join(names)),
+                                         hint=_tr("office.err.no_sheet_hint"), option="sheets")
         if len(chosen) != len(names):
             warnings.append("office.warn.sheet_missing")
         return chosen

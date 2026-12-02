@@ -414,7 +414,7 @@ def select_tables(tables: list[Table], sheet: str) -> list[Table]:
         index = int(wanted) - 1
         if 0 <= index < len(tables):
             return [tables[index]]
-    raise errors.unknown_format(f"sheet {sheet!r} not found (available: {', '.join(t.name for t in tables)})")
+    raise errors.sheet_not_found(wanted, detail=f"available: {', '.join(t.name for t in tables)}")
 
 
 # --------------------------------------------------------------------------- #

@@ -540,8 +540,7 @@ class MediaVideoConverter(Converter):
         if op == "compress":
             opts = self.compress_defaults(opts)
         if info.video is None:
-            raise errors.ConversionError(t(ERR_NO_VIDEO_STREAM), kind="input", code="ffmpeg_invalid_media",
-                                         detail=str(src))
+            raise errors.no_such_stream(detail=str(src), message=t(ERR_NO_VIDEO_STREAM))
         out = ctx.temp_output(ctx.planned_outputs[0])
         ss, to, duration = trim_span(opts, info.duration)
         codec = str(opts["codec"])
@@ -611,9 +610,8 @@ class MediaVideoConverter(Converter):
         if not can_remux(info, target):
             video = info.video.codec if info.video else "-"
             audio = info.audio.codec if info.audio else "-"
-            raise errors.ConversionError(
-                t(ERR_REMUX_INCOMPATIBLE), hint=t(ERR_REMUX_INCOMPATIBLE_HINT), kind="input",
-                code="generic", detail=f"{video}/{audio} -> {target}")
+            raise errors.remux_incompatible(detail=f"{video}/{audio} -> {target}",
+                                            message=t(ERR_REMUX_INCOMPATIBLE), hint=t(ERR_REMUX_INCOMPATIBLE_HINT))
         out = ctx.temp_output(ctx.planned_outputs[0])
         ss, to, duration = trim_span(opts, info.duration)
         cmd = ffmpeg.Cmd().input(src, ss=ss, to=to).map("0:v:0?", "0:a:0?")
@@ -628,8 +626,8 @@ class MediaVideoConverter(Converter):
     def _extract_audio(self, ctx: ConvertContext, src: Path, target: str, opts: dict[str, Any],
                        info: MediaInfo) -> ConvertResult:
         if not info.has_audio:
-            raise errors.ConversionError(t(ERR_NO_AUDIO_STREAM), hint=t(ERR_NO_AUDIO_STREAM_HINT),
-                                         kind="input", code="ffmpeg_invalid_media", detail=str(src))
+            raise errors.no_such_stream(detail=str(src), message=t(ERR_NO_AUDIO_STREAM),
+                                        hint=t(ERR_NO_AUDIO_STREAM_HINT))
         out = ctx.temp_output(ctx.planned_outputs[0])
         ss, to, duration = trim_span(opts, info.duration)
         encoder, copyable = AUDIO_TARGET_CODECS[target]

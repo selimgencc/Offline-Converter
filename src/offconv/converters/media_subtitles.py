@@ -279,8 +279,8 @@ class MediaSubtitlesConverter(Converter):
         if wanted >= 0:
             selected = [(i, s) for i, s in selected if i == wanted]
         if not selected:
-            raise errors.ConversionError(t(ERR_NO_SUBTITLES), hint=t(ERR_NO_SUBTITLES_HINT), kind="input",
-                                         code="generic", detail=str(src))
+            raise errors.no_such_stream(detail=f"{src} (stream {wanted})", message=t(ERR_NO_SUBTITLES),
+                                        hint=t(ERR_NO_SUBTITLES_HINT))
         encoder = FFMPEG_SUBTITLE_ENCODERS[target]
         outputs: list[Path] = []
         warnings: list[str] = []
