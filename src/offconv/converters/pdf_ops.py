@@ -83,9 +83,8 @@ def page_indexes(doc: Any, spec: str) -> list[int]:
     try:
         return mupdf.parse_pages(str(spec or ""), int(doc.page_count))
     except ValueError as exc:
-        raise ConversionError(msg("pdf.err.bad_pages", pages=spec, count=doc.page_count),
-                              hint=t("opt.pages.help"), kind="input", code="generic",
-                              detail=str(exc)) from exc
+        raise errors.bad_page_range(spec, detail=str(exc), hint=t("opt.pages.help"),
+                                    message=msg("pdf.err.bad_pages", pages=spec, count=doc.page_count)) from exc
 
 
 def save_pdf(doc: Any, out: Path, **kwargs: Any) -> Path:

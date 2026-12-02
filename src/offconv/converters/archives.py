@@ -362,7 +362,7 @@ def _extract_zip(source: Path, dest: Path, opts: dict[str, Any], ctx: ConvertCon
                     shutil.copyfileobj(src, out)
     except RuntimeError as exc:                      # wrong or missing zip password
         if "password" in str(exc).lower():
-            raise errors.office_password(f"{source}: {exc}") from exc
+            raise errors.archive_password(f"{source}: {exc}") from exc
         raise errors.generic(detail=f"{source}: {exc}") from exc
     except zipfile.BadZipFile as exc:
         raise errors.unknown_format(f"{source}: not a readable zip archive: {exc}") from exc
@@ -380,11 +380,11 @@ def _extract_7z(source: Path, dest: Path, opts: dict[str, Any], ctx: ConvertCont
                 ctx.progress(None, source.name)
             archive.extractall(path=str(dest))
     except py7zr.exceptions.PasswordRequired as exc:
-        raise errors.office_password(f"{source}: {exc}") from exc
+        raise errors.archive_password(f"{source}: {exc}") from exc
     except py7zr.exceptions.Bad7zFile as exc:
         raise errors.unknown_format(f"{source}: not a readable 7z archive: {exc}") from exc
     except lzma.LZMAError as exc:                    # wrong password decrypts to garbage
-        raise errors.office_password(f"{source}: {exc}") from exc
+        raise errors.archive_password(f"{source}: {exc}") from exc
 
 
 def _extract_tar(source: Path, dest: Path, fmt: str, opts: dict[str, Any],

@@ -207,7 +207,7 @@ def test_a_silent_video_cannot_be_turned_into_audio(fixture, make_ctx, tmp_path)
     ctx = make_ctx(tmp_path / "silence.mp3")
     with pytest.raises(ConversionError) as excinfo:
         CONVERTER.convert(ctx, [fixture("sample_silent.mp4")], "mp3", None, {})
-    assert excinfo.value.code == "ffmpeg_invalid_media"
+    assert excinfo.value.code == "no_such_stream"
     assert not (tmp_path / "silence.mp3").exists()
 
 

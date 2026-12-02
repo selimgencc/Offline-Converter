@@ -127,6 +127,7 @@
   "err.office_password_hint": "Şifreyi seçeneklere girip yeniden deneyin.",
   "err.office_wrong_lane": "{app} bu şeritte kullanılamaz ({lane} şeridi).",
   "err.out_of_memory": "Dönüşümü bitirmek için yeterli bellek yok.",
+  "err.out_of_memory_hint": "Diğer programları kapatın ya da aynı anda daha az veya daha küçük dosya dönüştürün.",
   "err.output_exists": "Çıktı zaten var (çakışma kuralı gereği atlandı).",
   "err.output_locked": "Çıktı dosyası başka bir programda açık ya da klasör salt okunur.",
   "err.pdf_encrypted": "PDF şifreli.",

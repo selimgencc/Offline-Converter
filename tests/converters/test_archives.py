@@ -138,7 +138,7 @@ def test_7z_round_trip_with_password(tree, arc_ctx, tmp_path):
 
     with pytest.raises(errors.ConversionError) as info:
         extract(arc_ctx(directory=tmp_path / "nopass", job_id="ARCJOB02"), archive)
-    assert info.value.code == "office_password"
+    assert info.value.code == "archive_password"
 
 
 def test_7z_without_password_round_trip(tree, arc_ctx, tmp_path):

@@ -222,8 +222,7 @@ class MediaAudioConverter(Converter):
                    opts: dict[str, Any]) -> ConvertResult:
         info: MediaInfo = probe(ctx, src)
         if not info.has_audio:
-            raise errors.ConversionError(t(ERR_NO_AUDIO), hint=t(ERR_NO_AUDIO_HINT), kind="input",
-                                         code="ffmpeg_invalid_media", detail=str(src))
+            raise errors.no_such_stream(detail=str(src), message=t(ERR_NO_AUDIO), hint=t(ERR_NO_AUDIO_HINT))
         out = ctx.temp_output(ctx.planned_outputs[0])
         ss, to, duration = trim_span(opts, info.duration)
         encoder, extra = encoder_for(target, opts)

@@ -402,7 +402,7 @@ def test_remux_into_an_incompatible_container_fails_cleanly(fixture, make_ctx, t
     temp = ctx.temp_output(final)
     with pytest.raises(ConversionError) as excinfo:
         CONVERTER.convert(ctx, [src], "webm", "remux", {})
-    assert excinfo.value.kind == "input"
+    assert excinfo.value.kind == "input" and excinfo.value.code == "remux_incompatible"
     assert not temp.exists() and not final.exists()
 
 
@@ -455,7 +455,7 @@ def test_extracting_audio_from_a_silent_file_is_refused(fixture, make_ctx, tmp_p
     ctx = make_ctx(tmp_path / "nothing.mp3")
     with pytest.raises(ConversionError) as excinfo:
         CONVERTER.convert(ctx, [fixture("sample_silent.mp4")], "mp3", "extract", {})
-    assert excinfo.value.code == "ffmpeg_invalid_media"
+    assert excinfo.value.code == "no_such_stream"
 
 
 # --------------------------------------------------------------------------- #

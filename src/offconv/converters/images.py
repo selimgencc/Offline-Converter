@@ -575,8 +575,8 @@ def _select_frames(opts: dict[str, Any], count: int) -> list[int]:
     try:
         return parse_pages(spec, count)
     except ValueError as exc:
-        raise errors.ConversionError(_tr(ERR_FRAME_RANGE, pages=spec), hint=_tr(ERR_FRAME_RANGE_HINT),
-                                     kind="input", code="generic", detail=str(exc)) from exc
+        raise errors.bad_page_range(spec, detail=str(exc), message=_tr(ERR_FRAME_RANGE, pages=spec),
+                                    hint=_tr(ERR_FRAME_RANGE_HINT)) from exc
 
 
 def _svg_matrix(pymupdf: Any, rect: Any, opts: dict[str, Any]) -> Any:

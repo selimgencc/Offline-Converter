@@ -366,3 +366,14 @@ def test_full_chain_csv_xlsx_json_yaml_xml_keeps_the_values(fixture, data_ctx, t
     parsed = xmltodict.parse(as_xml.read_text(encoding="utf-8"))["kayitlar"]
     assert [row["name"] for row in parsed["item"]] == NAMES
     assert parsed["item"][0]["city"] == "İstanbul, Kadıköy"
+
+
+def test_an_unknown_sheet_is_reported_as_sheet_not_found() -> None:
+    tables = [M.Table(name="Ocak", header=["a"], rows=[]), M.Table(name="Şubat", header=["a"], rows=[])]
+    assert M.select_tables(tables, "şubat")[0].name == "Şubat"
+    with pytest.raises(errors.ConversionError) as excinfo:
+        M.select_tables(tables, "Mart")
+    err = excinfo.value
+    assert err.code == "sheet_not_found" and err.kind == "input"
+    assert err.extra == {"option": "sheet", "value": "Mart"}
+    assert "Ocak" in err.detail and "Mart" in err.message

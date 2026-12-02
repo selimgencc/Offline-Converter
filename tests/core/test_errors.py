@@ -210,3 +210,62 @@ def test_turkish_messages_exist():
     i18n.set_language("tr")
     err = errors.map_hresult(-2147023170, backend="office.powerpoint")
     assert "PowerPoint" in err.message and "yanıt" in err.message
+
+
+# --------------------------------------------------------------------------- #
+# Codes wired through the central classifiers
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("stderr, code, option", [
+    ("[mp4 @ 0x1] Could not find tag for codec vp8 in stream #0, codec not currently supported in container",
+     "remux_incompatible", "codec"),
+    ("Stream map '0:s:3' matches no streams.", "no_such_stream", "stream"),
+    ("Output file #0 does not contain any stream", "no_such_stream", "stream"),
+    ("tar.exe: gizli.txt: Passphrase required for this entry", "archive_password", "password"),
+    ("tar.exe: Incorrect passphrase", "archive_password", "password"),
+    ("tar.exe: Encrypted file is unsupported", "archive_password", "password"),
+])
+def test_stderr_maps_stream_and_archive_failures(stderr, code, option):
+    err = errors.map_stderr(stderr)
+    assert err.code == code and err.kind == "input" and not err.retryable
+    assert err.extra["option"] == option and err.hint
+
+
+def test_hardware_words_inside_a_file_name_do_not_win():
+    """``amf`` / ``qsv`` inside a path must not turn a locked output into a hardware failure."""
+    assert errors.map_stderr(r"C:\Users\x\Teamfoto\out.mp4: Permission denied").code == "output_locked"
+    assert errors.map_stderr(r"D:\camfiles\clip.mp4: No space left on device").code == "disk_full"
+    assert errors.map_stderr("Error while opening encoder h264_nvenc").code == "ffmpeg_hw_unavailable"
+    assert errors.map_stderr("something about a qsvideo file").code == "process_failed"
+
+
+def test_memory_error_maps_to_out_of_memory_with_a_hint():
+    err = errors.map_exception(MemoryError())
+    assert err.code == "out_of_memory" and err.hint and not err.retryable
+
+
+def test_handle_disk_full_is_disk_full():
+    full = OSError(errno.EIO, "The disk is full")
+    full.winerror = 39
+    err = errors.map_exception(full)
+    assert err.code == "disk_full" and err.kind == "output"
+
+
+def test_office_password_names_the_option():
+    assert errors.office_password().extra == {"option": "password"}
+    ppt = errors.office_password(hint="Remove it in PowerPoint.", option="")
+    assert ppt.extra == {} and ppt.hint == "Remove it in PowerPoint."
+
+
+def test_a_turkish_office_password_description_is_recognised():
+    err = errors.map_exception(FakeCOMError(-2147352567, "", ("Parola yanlış. Word belgenizi açamıyor.",
+                                                              "Microsoft Word", None, 0, 0)),
+                               backend="office.word")
+    assert err.code == "office_password"
+
+
+def test_word_bad_password_scode_is_recognised_without_the_word():
+    scode = 0x800A1520                                       # Word run-time error 5408
+    err = errors.map_exception(BareCOMError(-2147352567, "Exception occurred.",
+                                            ("???", "Microsoft Word", None, 0, scode)), backend="office.word")
+    assert err.code == "office_password" and err.extra["option"] == "password"

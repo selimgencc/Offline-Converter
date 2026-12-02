@@ -221,9 +221,8 @@ class OfficeWordConverter(Converter):
         try:
             pages = parse_pages(spec, count or MAX_PAGES)
         except ValueError as exc:
-            raise errors.ConversionError(_tr("office.err.page_range", pages=spec),
-                                         hint=_tr("office.err.page_range_hint"), detail=str(exc),
-                                         kind="input", code="generic") from exc
+            raise errors.bad_page_range(spec, detail=str(exc), message=_tr("office.err.page_range", pages=spec),
+                                        hint=_tr("office.err.page_range_hint")) from exc
         return (pages[0] + 1, pages[-1] + 1)
 
     def _page_count(self, ctx: ConvertContext, app: Any, document: Any, timeout: float) -> int:

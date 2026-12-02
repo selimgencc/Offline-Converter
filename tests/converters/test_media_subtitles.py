@@ -287,6 +287,17 @@ def test_embedded_subtitles_are_extracted_from_an_mkv(fixture, make_ctx, tmp_pat
 
 
 @pytest.mark.ffmpeg
+def test_a_missing_subtitle_stream_is_no_such_stream(fixture, make_ctx, tmp_path) -> None:
+    muxed = mux_mkv(fixture("sample.mp4"), fixture("sample.srt"), tmp_path / "movie.mkv")
+    ctx = make_ctx(tmp_path / "subs", arity=Arity.ONE_TO_MANY, extension=".srt")
+    options = CONVERTER.options.validate({"stream": 5}, strict=False)
+    with pytest.raises(ConversionError) as excinfo:
+        CONVERTER.convert(ctx, [muxed], "srt", None, options)
+    err = excinfo.value
+    assert err.code == "no_such_stream" and err.kind == "input" and err.extra["option"] == "stream"
+
+
+@pytest.mark.ffmpeg
 def test_embedded_subtitles_can_be_extracted_as_webvtt(fixture, make_ctx, tmp_path) -> None:
     muxed = mux_mkv(fixture("sample.mp4"), fixture("sample.srt"), tmp_path / "movie.mkv")
     ctx = make_ctx(tmp_path / "subs", arity=Arity.ONE_TO_MANY, extension=".vtt")

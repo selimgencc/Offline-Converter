@@ -391,6 +391,7 @@ def test_bad_frame_range_is_a_user_error(converter, images_ctx, fixture, tmp_pat
     with pytest.raises(errors.ConversionError) as excinfo:
         converter.convert(ctx, [fixture("sample.gif")], "webp", None, {"pages": "40-50"})
     assert excinfo.value.kind == "input"
+    assert excinfo.value.code == "bad_page_range" and excinfo.value.extra["option"] == "pages"
 
 
 # --------------------------------------------------------------------------- #
