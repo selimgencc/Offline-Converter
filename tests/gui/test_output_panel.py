@@ -181,3 +181,39 @@ def test_retranslate_switches_the_labels_and_keeps_the_preview(panel, tmp_path):
     assert panel._same_dir.text() != turkish
     assert panel._same_dir.text() == i18n.t("forms.output.same_dir")
     assert panel.preview_text() == "notes.pdf"
+
+
+# --------------------------------------------------------------------------- #
+# v2.1 layout: only the field of the chosen mode is shown; the example is live
+# --------------------------------------------------------------------------- #
+
+def test_only_the_chosen_mode_shows_its_field(panel):
+    panel.set_policy(OutputPolicy(mode=OutputMode.SAME_DIR))
+    assert not panel._dir_row.isVisibleTo(panel) and not panel._subdir_row.isVisibleTo(panel)
+    panel._fixed_dir.setChecked(True)
+    assert panel._dir_row.isVisibleTo(panel) and not panel._subdir_row.isVisibleTo(panel)
+    assert panel._mode_help.text() == i18n.t("forms.output.fixed_dir_help")
+    panel._subdir.setChecked(True)
+    assert panel._subdir_row.isVisibleTo(panel) and not panel._dir_row.isVisibleTo(panel)
+
+
+def test_a_chosen_folder_mode_without_a_folder_is_marked(panel, tmp_path):
+    panel._fixed_dir.setChecked(True)
+    assert panel._dir_edit.property("invalid") is True
+    panel._dir_edit.setText(str(tmp_path))
+    assert panel._dir_edit.property("invalid") is False
+
+
+def test_the_preview_provider_wins_over_set_preview(panel, tmp_path):
+    panel.set_preview("ignored.docx", "")
+    panel.set_preview_provider(lambda: (str(tmp_path / "Rapor.pptx"), "pdf", None, Arity.ONE_TO_ONE))
+    assert panel.preview_text() == "Rapor.pdf"
+    panel._template.setCurrentText("{stem}_{target}")
+    assert panel._preview.text() == "Rapor_pdf.pdf"
+    panel.set_preview_provider(lambda: None)                 # nothing selected: fall back
+    assert panel.preview_text() == ""
+
+
+def test_the_toggles_follow_set_toggles(panel):
+    panel.set_toggles(True, False)
+    assert panel.open_when_done() and not panel.sound_when_done()
