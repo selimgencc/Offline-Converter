@@ -166,9 +166,10 @@ def main(argv: list[str] | None = None) -> int:
     window.apply_launch(args.files, target=args.target, preset=args.preset, start=args.start)
     if not session.settings.first_run_done:
         # Posted into the main loop instead of run here: a modal dialog before ``app.exec()``
-        # would own the only event loop, and the window behind it would never paint.
+        # would own the only event loop, and the window behind it would never paint.  The window
+        # keeps the chosen language and installs the chosen shortcuts (Section 6.10).
         session.settings.first_run_done = True
-        QTimer.singleShot(0, lambda: window.open_dialog("first_run"))
+        QTimer.singleShot(0, window.run_first_run)
     try:
         return int(app.exec())
     finally:
