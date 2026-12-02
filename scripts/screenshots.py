@@ -296,27 +296,69 @@ except Exception:
     pass
 pump(0.4)
 
+def run_sample_jobs() -> list:
+    """A few quick built-in conversions (and one that fails) so History and Job details have data."""
+    window.remove_jobs(window.model.job_ids())
+    pump(0.3)
+    jobs = []
+    for pattern, target in (("*.csv", "json"), ("*.md", "html"), ("*.png", "jpg")):
+        found = sorted(samples.glob(pattern))
+        if found:
+            jobs.append((found[0], target))
+    broken = samples / "bozuk.png"
+    broken.write_bytes(b"this is not a png")
+    jobs.append((broken, "jpg"))
+    for path, target in jobs:
+        window.add_paths([path], target=target)
+    pump(0.5)
+    window._start_now()
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        pump(0.3)
+        if not session.engine.running and not session.engine.batch_active:
+            break
+    pump(0.5)
+    return list(window.model.snapshots())
+
+
+finished = run_sample_jobs()
+failed = next((s for s in finished if s.error is not None), None)
+done = next((s for s in finished if s.error is None and s.outputs), None)
+
 for name, (mod, cls_name) in DIALOG_CLASSES.items():
-    if name == "job_details":   # needs a finished job
-        continue
     cls = load_widget_class(mod, cls_name)
     if cls is None:
         print("no dialog", name)
         continue
-    try:
-        dialog = cls(window, session)
-    except Exception as exc:
-        print("dialog", name, "failed:", exc)
-        continue
-    dialog.show()
-    pump(0.5)
-    grab(dialog, f"10_dialog_{name}_{THEME}")
-    if name == "settings" and hasattr(dialog, "tabs"):
-        for i in range(dialog.tabs.count()):
-            dialog.tabs.setCurrentIndex(i)
-            grab(dialog, f"11_settings_tab{i}_{THEME}")
-    dialog.close()
-    dialog.deleteLater()
+    variants = [("", {})]
+    if name == "job_details":
+        variants = [(suffix, {"snapshot": snap}) for suffix, snap in (("_failed", failed), ("_done", done))
+                    if snap is not None]
+    for suffix, kwargs in variants:
+        try:
+            dialog = cls(window, session, **kwargs)
+        except Exception as exc:
+            print("dialog", name, "failed:", exc)
+            continue
+        if name == "settings":
+            window.wire_settings_dialog(dialog)
+        dialog.show()
+        pump(0.5)
+        grab(dialog, f"10_dialog_{name}{suffix}_{THEME}")
+        if name == "settings" and hasattr(dialog, "nav"):
+            for i in range(dialog.nav.count()):
+                dialog.nav.setCurrentRow(i)
+                pump(0.2)
+                grab(dialog, f"11_settings_{i}_{dialog.page_ids()[i]}_{THEME}")
+                page = dialog.pages.currentWidget()
+                body = page.widget() if hasattr(page, "widget") else page
+                if body.height() > page.viewport().height() + 4:
+                    grab(body, f"12_settings_{i}_{dialog.page_ids()[i]}_full_{THEME}")
+        if name == "history" and getattr(dialog, "table", None) is not None and dialog.table.rowCount() > 1:
+            dialog.table.selectRow(dialog.table.rowCount() - 1)
+            grab(dialog, f"10_dialog_{name}_selected_{THEME}")
+        dialog.close()
+        dialog.deleteLater()
 
 for mode in ("light", "dark"):
     window.set_theme(mode)
