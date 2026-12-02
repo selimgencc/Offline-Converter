@@ -146,6 +146,16 @@ def test_installing_shortcuts_records_exactly_what_it_created(locations, launche
     assert all(Path(p).is_file() for p in record.shortcuts)
 
 
+def test_plain_shortcuts_carry_the_launcher_arguments(locations, launcher, writer):
+    """From source the launcher is ``pythonw.exe -m offconv``; without the arguments the
+    shortcut would open a bare interpreter instead of the app."""
+    from offconv.gui import integration
+
+    integration.install([integration.ITEM_DESKTOP, integration.ITEM_START_MENU, integration.ITEM_SEND_TO],
+                        locations=locations, launcher=launcher, shortcut_writer=writer)
+    assert [call["arguments"] for call in writer.calls] == ["-m offconv"] * 3
+
+
 def test_preset_send_to_entries_carry_the_preset_arguments(locations, launcher, writer):
     from offconv.gui import integration
 

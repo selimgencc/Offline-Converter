@@ -365,12 +365,15 @@ def install(items: Iterable[str], *, presets: Sequence[Any] = (), locations: Loc
         try:
             if item == ITEM_START_MENU:
                 report.shortcuts.append(writer(locations.start_menu / SHORTCUT_NAME, launcher,
+                                               arguments=launcher.arguments(),
                                                description=APP_NAME))
             elif item == ITEM_DESKTOP:
                 report.shortcuts.append(writer(locations.desktop / SHORTCUT_NAME, launcher,
+                                               arguments=launcher.arguments(),
                                                description=APP_NAME))
             elif item == ITEM_SEND_TO:
                 report.shortcuts.append(writer(locations.send_to / SHORTCUT_NAME, launcher,
+                                               arguments=launcher.arguments(),
                                                description=APP_NAME))
             elif item == ITEM_PRESET_SEND_TO:
                 for preset in presets:
