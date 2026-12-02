@@ -97,7 +97,6 @@
   "office.opt.sheets.help": "\"all\", \"active\" ya da virgülle ayrılmış sayfa adları.",
   "office.warn.handout_layout": "Dinleyici notu, not ve anahat düzenleri yalnızca PDF ve XPS için geçerlidir.",
   "office.warn.hidden_slides_skipped": "Gizli slaytlar dışarıda bırakıldı; istiyorsanız \"Gizli slaytları da al\" seçeneğini açın.",
-  "office.warn.html_assets": "Bu HTML çıktısının görselleri alınmadı; yalnızca HTML dosyası tutuldu.",
   "office.warn.pdfa_ignored": "PDF/A istendi ama bu çıktı biçimi PDF/A üretemiyor.",
   "office.warn.sheet_missing": "İstenen sayfaların bazıları bulunamadı ve atlandı."
 }

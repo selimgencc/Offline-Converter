@@ -255,6 +255,10 @@ def test_html_is_written_as_utf8(converter, run_excel, fixture) -> None:
     result = run_excel(converter, fixture("sample.xlsx"), "html")
     text = Path(result.outputs[0]).read_bytes().decode("utf-8")     # must not raise
     assert "charset=utf-8" in text.lower()
+    page = Path(result.outputs[0])
+    for folder in map(Path, result.companions):                # sheets / images the engine commits with the page
+        assert folder.is_dir() and folder.name.startswith(page.stem)
+        assert folder.name in text
 
 
 @pytest.mark.office

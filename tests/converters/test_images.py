@@ -205,14 +205,24 @@ def test_strip_operation_removes_the_metadata(converter, images_ctx, fixture, tm
         assert not written.getexif()
 
 
-def test_jpeg_exif_does_not_break_the_tiff_writer(converter, images_ctx, fixture, tmp_path) -> None:
-    """A JPEG EXIF block cannot be written into a TIFF; the converter retries without it."""
+def test_jpeg_exif_is_kept_in_a_tiff(converter, images_ctx, fixture, tmp_path) -> None:
+    """A JPEG EXIF block reaches the TIFF (minus the sub-IFD pointers libtiff cannot write)."""
     result, out = convert_one(converter, images_ctx, fixture("sample.jpg"), "tiff", tmp_path=tmp_path,
                               keep_metadata=True)
     with Image.open(out) as written:
         assert written.format == "TIFF"
         assert written.size == (320, 200)
-    assert "images.warn.metadata_dropped" in result.warnings
+        assert written.getexif().get(0x010F) == "offconv"
+    assert "images.warn.metadata_dropped" not in result.warnings
+
+
+def test_jpeg_exif_is_stripped_from_a_tiff_when_asked(converter, images_ctx, fixture, tmp_path) -> None:
+    result, out = convert_one(converter, images_ctx, fixture("sample.jpg"), "tiff", tmp_path=tmp_path,
+                              keep_metadata=False)
+    with Image.open(out) as written:
+        assert written.format == "TIFF"
+        assert 0x010F not in written.getexif()
+    assert "images.warn.metadata_dropped" not in result.warnings
 
 
 def test_alpha_is_flattened_onto_the_background_colour(converter, images_ctx, fixture, tmp_path) -> None:

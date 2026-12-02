@@ -24,6 +24,7 @@ from typing import Any
 
 from offconv import log as applog
 from offconv import paths
+from offconv.core import companions as side
 from offconv.core import errors, naming, sniff
 from offconv.core import formats as F
 from offconv.core.backends import BackendRegistry
@@ -1080,11 +1081,56 @@ class ConversionEngine:
         Path(paths.fs_path(temp.parent)).mkdir(parents=True, exist_ok=True)
         if not _same_path(produced[0], temp):
             shutil.move(paths.fs_path(produced[0]), paths.fs_path(temp))
+        folders = self._stage_companions(job, result.companions, produced[0], temp, final)
         problems = verify_output(temp, job.target, expect)
         if problems:
             raise errors.verify_failed("; ".join(problems), detail=str(temp))
-        Path(paths.fs_path(temp)).replace(paths.fs_path(final))
+        committed: list[Path] = []
+        try:
+            for staged, dest in folders:
+                if Path(paths.fs_path(dest)).exists():       # only under the overwrite policy
+                    _remove_path(Path(paths.fs_path(dest)))
+                Path(paths.fs_path(staged)).replace(paths.fs_path(dest))
+                committed.append(dest)
+            Path(paths.fs_path(temp)).replace(paths.fs_path(final))
+        except OSError:
+            for dest in committed:                            # never leave a folder without its page
+                shutil.rmtree(paths.fs_path(dest), ignore_errors=True)
+            raise
+        if committed:
+            log.info("%s: committed %s with %s", job.id, final.name, ", ".join(p.name for p in committed))
         return [final]
+
+    def _stage_companions(self, job: Job, companions: list[Path], produced: Path, temp: Path,
+                          final: Path) -> list[tuple[Path, Path]]:
+        """Move each companion folder to a temp sibling of its final name and fix the references.
+
+        Returns ``(staged, final)`` pairs; the page at *temp* already points at the final names.
+        """
+        if not companions:
+            return []
+        policy = job.output_policy
+        overwrite = policy is not None and policy.collision is naming.Collision.OVERWRITE
+        produced_page = _plain(produced)
+        renames: dict[str, str] = {produced_page.name: final.name}
+        staged: list[tuple[Path, Path]] = []
+        taken: list[Path] = [final]
+        for companion in companions:
+            source = _plain(Path(companion))
+            if not Path(paths.fs_path(source)).is_dir():
+                log.debug("%s: companion %s is gone; skipped", job.id, source)
+                continue
+            dest = final.parent / side.companion_name(source.name, produced_page, final)
+            if not overwrite or any(_same_path(dest, p) for p in taken):
+                dest = naming.unique_path(dest, taken, exists=lambda p: Path(paths.fs_path(p)).exists())
+            taken.append(dest)
+            stage = naming.temp_dir_sibling(dest, job.id)
+            shutil.move(paths.fs_path(source), paths.fs_path(stage))
+            renames[source.name] = dest.name
+            staged.append((stage, dest))
+        files = [temp] + [f for stage, _dest in staged for f in side.text_files(stage)]
+        side.rewrite_references(files, renames)
+        return staged
 
     def _cleanup(self, job: Job, keep_outputs: bool = False) -> None:
         """Delete this job's temp siblings and scratch folder (unless ``settings.keep_temp``)."""

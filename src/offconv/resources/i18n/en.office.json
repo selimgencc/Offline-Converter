@@ -97,7 +97,6 @@
   "office.opt.sheets.help": "\"all\", \"active\" or sheet names separated by commas.",
   "office.warn.handout_layout": "Handout, notes and outline layouts are only available for PDF and XPS.",
   "office.warn.hidden_slides_skipped": "Hidden slides were left out; enable \"Include hidden slides\" to keep them.",
-  "office.warn.html_assets": "The images of this HTML export were left out; only the HTML file is kept.",
   "office.warn.pdfa_ignored": "PDF/A was requested but this export format cannot provide it.",
   "office.warn.sheet_missing": "Some of the requested sheets do not exist and were skipped."
 }

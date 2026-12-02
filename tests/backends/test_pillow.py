@@ -177,19 +177,35 @@ def test_save_image_reports_a_bad_target(source_image, tmp_path) -> None:
         P.save_image(source_image, tmp_path / "x.xbm", "xbm")
 
 
-def test_a_jpeg_exif_block_never_escapes_the_tiff_writer(fixture, tmp_path) -> None:
-    """libtiff refuses the ExifIFD pointer of a JPEG and Pillow raises ``RuntimeError``.
+def test_a_jpeg_exif_block_is_written_into_a_tiff(fixture, tmp_path) -> None:
+    """``save_kwargs`` passes the EXIF block through ``tiff_exif``, so libtiff accepts it."""
+    from PIL import Image
 
-    The failure must reach the caller as a mapped :class:`ConversionError` (the converters retry
-    without metadata on one), never as a raw traceback.
-    """
     image = P.load_image(fixture("sample.jpg"))
     assert image.info.get("exif"), "the fixture must carry an EXIF block"
-    assert "exif" in P.save_kwargs("tiff", {"keep_metadata": True}, image)
-    # Wiring ``tiff_exif`` into ``metadata_kwargs`` would make this save succeed; update this test
-    # together with that change (see the images converter's retry-without-metadata path).
+    kept = P.save_kwargs("tiff", {"keep_metadata": True}, image)
+    block = Image.Exif()
+    block.load(kept["exif"])
+    assert not any(tag in block for tag in P.EXIF_IFD_POINTER_TAGS)
+    assert "exif" not in P.save_kwargs("tiff", {"keep_metadata": False}, image)
+
+    out = P.save_image(image, tmp_path / "meta.tiff", "tiff", {"keep_metadata": True})
+    with Image.open(out) as written:
+        assert written.getexif().get(0x010F) == "offconv"
+    bare = P.save_image(image, tmp_path / "bare.tiff", "tiff", {"keep_metadata": False})
+    with Image.open(bare) as written:
+        assert 0x010F not in written.getexif()
+
+
+def test_a_raw_jpeg_exif_block_never_escapes_the_tiff_writer(fixture, tmp_path) -> None:
+    """Handed the unfiltered block, libtiff refuses the ExifIFD pointer and Pillow raises ``RuntimeError``.
+
+    The failure must reach the caller as a mapped :class:`ConversionError` (the images converter
+    retries without metadata on one), never as a raw traceback.
+    """
+    image = P.load_image(fixture("sample.jpg"))
     with pytest.raises(errors.ConversionError) as caught:
-        P.save_image(image, tmp_path / "meta.tiff", "tiff", {"keep_metadata": True})
+        P.save_image(image, tmp_path / "meta.tiff", "tiff", {"keep_metadata": True}, exif=image.info["exif"])
     err = caught.value
     assert err.kind in errors.KINDS and err.code in errors.CODES
     assert err.message and "RuntimeError" in err.detail
