@@ -198,13 +198,17 @@ class Banner(QFrame):
         gap = max(4, self.fontMetrics().height() // 2)
         self._layout.setContentsMargins(gap, gap // 2, gap, gap // 2)
         self._layout.setSpacing(gap)
+        self._icon = QLabel(self)
+        self._icon.setObjectName("bannerIcon")
+        self._icon.setFixedSize(18, 18)
+        self._layout.addWidget(self._icon)
         self._label = QLabel(self)
         self._label.setObjectName("bannerText")
         self._label.setWordWrap(True)
         self._layout.addWidget(self._label, 1)
         self._buttons: list[QPushButton] = []
         self._close = QPushButton(self)
-        set_variant(self._close, "ghost")
+        set_variant(self._close, "ghost", "small")
         self._close.clicked.connect(self.hide)
         self._layout.addWidget(self._close)
         self.hide()
@@ -217,10 +221,12 @@ class Banner(QFrame):
         self._label.setText(text)
         for label, callback in buttons:
             button = QPushButton(label, self)
+            set_variant(button, "secondary", "small")
             button.clicked.connect(callback)
             self._layout.insertWidget(self._layout.count() - 1, button)
             self._buttons.append(button)
         self.setObjectName("bannerWarning" if warning else "banner")
+        theme.set_icon(self._icon, "alert-triangle" if warning else "info", "warning" if warning else "accent", 18)
         style = self.style()
         style.unpolish(self)
         style.polish(self)
@@ -679,7 +685,17 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.log_dock)
         self.log_dock.hide()
         self.act_log.toggled.connect(self.log_dock.setVisible)
+        self.act_log.toggled.connect(self._size_log_dock)
         self.log_dock.visibilityChanged.connect(self._on_log_visibility)
+        self._log_dock_sized = False
+
+    def _size_log_dock(self, visible: bool) -> None:
+        """The first time the log opens it takes ~12 lines, not half of the window."""
+        if visible and not self._log_dock_sized:
+            self._log_dock_sized = True
+            height = self.fontMetrics().height() * 13
+            QTimer.singleShot(0, lambda: self.resizeDocks([self.log_dock], [height],
+                                                          Qt.Orientation.Vertical))
 
     def _on_log_visibility(self, visible: bool) -> None:
         if bool(visible) != self.act_log.isChecked():
