@@ -18,6 +18,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QWidget
 
+from offconv.gui.widgets.ui_kit import set_variant
 from offconv.i18n import t
 
 if TYPE_CHECKING:
@@ -58,6 +59,12 @@ class FormsDialog(QDialog):
         box = QDialogButtonBox(buttons, self)
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
+        # The accepting button is the dialog's main action: give it the primary look.
+        for standard in (QDialogButtonBox.StandardButton.Ok, QDialogButtonBox.StandardButton.Save):
+            main = box.button(standard)
+            if main is not None:
+                set_variant(main, "primary")
+                main.setDefault(True)
         self._box = box
         return box
 

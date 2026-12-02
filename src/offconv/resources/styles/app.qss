@@ -1223,3 +1223,124 @@ QPlainTextEdit#logView {
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 9pt;
 }
+
+/* === ui-dialogs === */
+/* Dialog chrome of gui/dialogs (UI_REFRESH 5.3): settings navigation, footer, option rows,
+   callouts, welcome screen, backend cards. */
+QListWidget#settingsNav {
+  background: {surface};
+  border: none;
+  border-right: 1px solid {border};
+  border-radius: 0;
+  padding: 16px 10px;
+}
+
+QListWidget#settingsNav::item {
+  color: {text};
+  padding: 0 10px;
+  margin: 1px 0;
+  border-radius: 6px;
+}
+
+QListWidget#settingsNav::item:hover {
+  background: {hover};
+}
+
+QListWidget#settingsNav::item:selected {
+  background: {accent_soft};
+  color: {accent};
+  font-weight: 600;
+}
+
+QWidget#dialogFooter {
+  background: {surface};
+  border-top: 1px solid {border};
+}
+
+QLabel#pageTitle {
+  font-size: 16pt;
+  font-weight: 600;
+}
+
+QLabel#optionIcon {
+  background: {accent_soft};
+  border-radius: 8px;
+}
+
+QLabel#appMark {
+  background: {accent};
+  border-radius: 14px;
+}
+
+QFrame[role="callout"] {
+  border: none;
+  border-radius: 8px;
+  background: {accent_soft};
+}
+
+QFrame[role="callout"][tone="warning"] {
+  background: {warning_soft};
+}
+
+QFrame[role="callout"][tone="danger"] {
+  background: {danger_soft};
+}
+
+QFrame[role="callout"][tone="success"] {
+  background: {success_soft};
+}
+
+QLabel#calloutText {
+  color: {text};
+}
+
+QToolButton#choiceButton {
+  background: {surface};
+  border: 1px solid {border};
+  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 12pt;
+  font-weight: 600;
+  color: {text};
+}
+
+QToolButton#choiceButton:hover {
+  border-color: {border_strong};
+  background: {surface2};
+}
+
+QToolButton#choiceButton:checked {
+  border: 1px solid {accent};
+  background: {accent_soft};
+  color: {accent};
+}
+
+QPlainTextEdit#monoView, QLabel#monoText {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 9pt;
+}
+
+QLabel#pathText {
+  font-size: 9pt;
+}
+
+QLabel#backendName {
+  font-weight: 600;
+}
+
+QTableWidget#thirdPartyTable {
+  border: none;
+  background: transparent;
+}
+
+QWidget#tableCell {
+  background: transparent;
+}
+
+QLabel#formatsDropHint {
+  color: {muted};
+  border: 1px dashed {border_strong};
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+/* === end ui-dialogs === */
