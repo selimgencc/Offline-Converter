@@ -48,12 +48,19 @@
   "cli.selftest.skip": "skip",
   "cli.selftest.summary": "{passed} passed, {failed} failed, {skipped} skipped.",
   "cli.selftest.title": "Self test",
-  "cli.shell.done": "Done: {count} item(s).",
   "cli.shell.dry_run": "Dry run - nothing was written.",
   "cli.shell.failed": "Desktop integration failed: {message}",
+  "cli.shell.installed": "Installed: {item}",
+  "cli.shell.item_failed": "Failed: {item}: {message}",
   "cli.shell.no_action": "Choose an action: install or uninstall.",
+  "cli.shell.no_targets": "(nothing to create - no pinned presets)",
   "cli.shell.nothing": "Nothing left to install.",
+  "cli.shell.nothing_recorded": "Nothing is registered for this user.",
+  "cli.shell.refused": "Skipped: {item} ({reason})",
+  "cli.shell.removed": "Removed {count} registration(s).",
   "cli.shell.skipped": "Skipped for this interpreter: {items}",
+  "cli.shell.summary": "{installed} installed, {refused} skipped, {failed} failed.",
   "cli.shell.unavailable": "Desktop integration is not available: {reason}",
-  "cli.shell.unsupported": "offconv.gui.integration has no {name}() function."
+  "cli.shell.would_install": "Would install {item}:",
+  "cli.shell.would_remove": "Would remove {count} registration(s):"
 }

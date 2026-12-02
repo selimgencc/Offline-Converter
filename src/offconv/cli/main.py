@@ -69,10 +69,18 @@ BATCH_TIMEOUT_S = 24 * 3600
 #: Poll interval of the batch wait; short enough for Ctrl+C to be delivered promptly on Windows.
 WAIT_TICK_S = 0.2
 
-#: Explorer / Send To items ``shell install`` knows about (Section 6.10).
-SHELL_ITEMS: tuple[str, ...] = ("start_menu", "desktop", "sendto", "context_menu", "app_paths")
-#: Items a Store Python cannot register (its shortcuts point at an alias that Explorer cannot follow).
-STORE_BLOCKED_ITEMS: tuple[str, ...] = ("start_menu", "sendto")
+#: ``shell install`` flag destination -> ``offconv.gui.integration`` item id (Section 6.10), in the
+#: order the items are installed and reported.
+SHELL_FLAGS: dict[str, str] = {
+    "start_menu": "start_menu",
+    "desktop": "desktop",
+    "sendto": "send_to",
+    "preset_send_to": "preset_send_to",
+    "context_menu": "context_menu",
+    "app_paths": "app_paths",
+}
+#: Every integration item ``shell install --all`` (or no flag at all) installs.
+SHELL_ITEMS: tuple[str, ...] = tuple(SHELL_FLAGS.values())
 
 
 # --------------------------------------------------------------------------- #
@@ -877,11 +885,43 @@ def _integration_module() -> tuple[Any, str]:
         return None, str(exc)
 
 
-def _shell_report(actions: Any, *, dry_run: bool) -> int:
-    entries = [str(a) for a in actions] if isinstance(actions, (list, tuple, set)) else []
-    for entry in sorted(entries):
-        _out("  " + entry)
-    _out(t("cli.shell.dry_run") if dry_run else t("cli.shell.done", count=len(entries)))
+def _shell_presets(ctx: CliContext) -> list[Preset]:
+    """The pinned presets (``settings.pinned_presets``) the per-preset entries are made for."""
+    try:
+        return _preset_store(ctx).pinned(ctx.settings.pinned_presets)
+    except Exception as exc:      # a broken preset folder must not block the shortcuts
+        log.warning("pinned presets unavailable for the shell integration: %s", exc)
+        return []
+
+
+def _shell_items(args: argparse.Namespace) -> list[str]:
+    """Integration item ids selected by the ``shell install`` flags (all of them by default)."""
+    items = [item for flag, item in SHELL_FLAGS.items() if getattr(args, flag, False)]
+    if getattr(args, "all", False) or not items:
+        items = list(SHELL_ITEMS)
+    return items
+
+
+def _shell_uninstall(module: Any, *, dry_run: bool) -> int:
+    """``shell uninstall``: undo exactly what ``integration.json`` records."""
+    if dry_run:
+        record = module.load_record(module.default_locations().record)
+        entries = [*record.shortcuts, *(f"HKCU\\{key}" for key in record.keys)]
+        if entries:
+            _out(t("cli.shell.would_remove", count=len(entries)))
+            for entry in entries:
+                _out("  " + entry)
+        else:
+            _out(t("cli.shell.nothing_recorded"))
+        _out(t("cli.shell.dry_run"))
+        return EXIT_OK
+    try:
+        count = module.remove_all()
+    except Exception as exc:
+        _error(t("cli.shell.failed", message=str(exc)))
+        log.exception("shell uninstall failed")
+        return EXIT_FAILED
+    _out(t("cli.shell.removed", count=count))
     return EXIT_OK
 
 
@@ -889,7 +929,8 @@ def cmd_shell(args: argparse.Namespace, ctx: CliContext) -> int:
     """``shell install|uninstall`` - per-user Explorer / Send To integration (Section 6.10).
 
     The registrations themselves live in ``offconv.gui.integration``; this command only selects the
-    items, applies the Store-Python rule and reports what happened.
+    items, applies the Store-Python rule (``integration.blocked_items()``) and reports per item what
+    was installed, skipped or failed.  ``--dry-run`` prints the plan and writes nothing.
     """
     action = getattr(args, "action", None)
     if not action:
@@ -900,41 +941,44 @@ def cmd_shell(args: argparse.Namespace, ctx: CliContext) -> int:
         _error(t("cli.shell.unavailable", reason=reason))
         return EXIT_BACKEND_MISSING
     dry_run = bool(getattr(args, "dry_run", False))
-
     if action == "uninstall":
-        func = getattr(module, "uninstall", None)
-        if not callable(func):
-            _error(t("cli.shell.unsupported", name="uninstall"))
-            return EXIT_BACKEND_MISSING
-        try:
-            return _shell_report(func(dry_run=dry_run), dry_run=dry_run)
-        except Exception as exc:
-            _error(t("cli.shell.failed", message=str(exc)))
-            log.exception("shell uninstall failed")
-            return EXIT_FAILED
+        return _shell_uninstall(module, dry_run=dry_run)
 
-    items = [name for name in SHELL_ITEMS if getattr(args, name, False)]
-    if getattr(args, "all", False) or not items:
-        items = list(SHELL_ITEMS)
-    if paths.is_store_python():
-        blocked = [name for name in items if name in STORE_BLOCKED_ITEMS]
-        if blocked:
-            _out(t("integration.store_python_notice"))
-            _out(t("cli.shell.skipped", items=", ".join(blocked)))
-            items = [name for name in items if name not in blocked]
+    items = _shell_items(args)
+    refused = set(module.blocked_items())
+    blocked = [item for item in items if item in refused]
+    if blocked:
+        _out(module.store_python_notice())
+        _out(t("cli.shell.skipped", items=", ".join(module.item_label(item) for item in blocked)))
+        items = [item for item in items if item not in refused]
     if not items:
         _out(t("cli.shell.nothing"))
         return EXIT_FAILED
-    func = getattr(module, "install", None)
-    if not callable(func):
-        _error(t("cli.shell.unsupported", name="install"))
-        return EXIT_BACKEND_MISSING
+    presets = _shell_presets(ctx)
+
+    if dry_run:
+        for item, targets in module.plan(items, presets=presets).items():
+            _out(t("cli.shell.would_install", item=module.item_label(item)))
+            for target in targets or [t("cli.shell.no_targets")]:
+                _out("  " + target)
+        _out(t("cli.shell.dry_run"))
+        return EXIT_OK
+
     try:
-        return _shell_report(func(items, dry_run=dry_run), dry_run=dry_run)
+        report = module.install(items, presets=presets)
     except Exception as exc:
         _error(t("cli.shell.failed", message=str(exc)))
         log.exception("shell install failed")
         return EXIT_FAILED
+    for item in report.installed:
+        _out(t("cli.shell.installed", item=module.item_label(item)))
+    for item, why in report.refused.items():
+        _out(t("cli.shell.refused", item=module.item_label(item), reason=why))
+    for item, message in report.failed.items():
+        _error(t("cli.shell.item_failed", item=module.item_label(item), message=message))
+    _out(t("cli.shell.summary", installed=len(report.installed), refused=len(report.refused),
+           failed=len(report.failed)))
+    return EXIT_FAILED if report.failed else EXIT_OK
 
 
 # --------------------------------------------------------------------------- #
@@ -1258,12 +1302,20 @@ def _add_pdf(sub: Any) -> None:
 def _add_shell(sub: Any) -> None:
     parser = sub.add_parser("shell", help="Explorer / Send To integration (per user)")
     actions = parser.add_subparsers(dest="action")
-    install = actions.add_parser("install")
-    for flag in ("--start-menu", "--desktop", "--sendto", "--context-menu", "--app-paths", "--all"):
-        install.add_argument(flag, action="store_true", dest=flag.lstrip("-").replace("-", "_"))
-    install.add_argument("--dry-run", dest="dry_run", action="store_true")
-    uninstall = actions.add_parser("uninstall")
-    uninstall.add_argument("--dry-run", dest="dry_run", action="store_true")
+    install = actions.add_parser("install", help="install shortcuts / Explorer entries (all by default)")
+    install.add_argument("--start-menu", dest="start_menu", action="store_true")
+    install.add_argument("--desktop", dest="desktop", action="store_true")
+    install.add_argument("--sendto", "--send-to", dest="sendto", action="store_true")
+    install.add_argument("--preset-send-to", dest="preset_send_to", action="store_true",
+                         help="one Send To entry per pinned preset")
+    install.add_argument("--context-menu", dest="context_menu", action="store_true")
+    install.add_argument("--app-paths", dest="app_paths", action="store_true")
+    install.add_argument("--all", dest="all", action="store_true")
+    install.add_argument("--dry-run", dest="dry_run", action="store_true",
+                         help="print what would be installed, write nothing")
+    uninstall = actions.add_parser("uninstall", help="remove everything integration.json records")
+    uninstall.add_argument("--dry-run", dest="dry_run", action="store_true",
+                           help="print what would be removed, write nothing")
     parser.set_defaults(handler=cmd_shell)
 
 
