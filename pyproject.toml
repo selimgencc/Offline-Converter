@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "offline-converter"
-version = "2.0.0"
+version = "2.1.0"
 description = "Offline desktop file converter for Windows"
 requires-python = ">=3.11"
 license = {text = "AGPL-3.0-only"}

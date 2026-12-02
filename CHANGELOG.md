@@ -2,6 +2,31 @@
 
 All notable changes to Offline Converter. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] — 2026-12-03
+
+An interface refresh. Nothing changes in what the app converts; everything changes in how it looks.
+
+### Changed
+
+- **New look.** Light surfaces with a colour per file type (PDF red, Word blue, PowerPoint orange,
+  Excel green…), Lucide line icons that follow the theme, and a matching dark theme.
+- **Header bar** in place of the toolbar: add files or folders, the pinned preset, presets menu,
+  history, settings, theme and help, plus one large "Convert N files" button.
+- **Start screen.** A drop area with file-type chips, preset cards and quick-tool cards
+  (merge PDFs, images → one PDF, shrink a PDF or video, extract audio, unpack or zip archives).
+- **Queue.** Files are shown as group cards per file type with a target selector, the backend
+  that will do the work, file counts and status pills for every file.
+- **Right pane** in three cards: "What to convert to?" (target tiles plus a full format list),
+  "Options" (labelled rows with help text, toggles and segmented choices) and
+  "Where to save?" (same folder / choose a folder / subfolder, with a live example of the file name).
+- **Dialogs** restyled in the same card language: Settings with a side navigation, History,
+  job details, preset editor, formats, tools and About.
+
+### Fixed
+
+- The options pane is no longer empty after adding files: the first group is selected automatically.
+- The GUI test run no longer crashes now and then (closed widgets are deleted after each test).
+
 ## [2.0.0] — 2026-12-02
 
 A rewrite. Version 1 was a single script that turned Office files into PDFs; version 2 is a

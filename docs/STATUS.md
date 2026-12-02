@@ -1,6 +1,6 @@
 # Durum ve devam notları
 
-Son güncelleme: 2026-12-02 · Son commit: `41dde1e` · `main` GitHub ile eşit (push edildi)
+Son güncelleme: 2026-12-03 · Sürüm: **v2.1.0** (arayüz yenilemesi) · `main` GitHub ile eşit
 
 Bu belge, işe ara verdiğimiz noktayı ve kaldığımız yerden devam etmek için gerekenleri tutar.
 Tasarımın kendisi `DESIGN.md`, ürün kararları `PRODUCT_PLAN.md`, format matrisi `FORMATS.md`.
@@ -13,7 +13,7 @@ Uygulama **çalışır durumda**. Hem komut satırı hem pencere arayüzü gerç
 
 | Ölçüm | Değer |
 |---|---|
-| Test | 1815 geçiyor, 65 atlanıyor; Office COM testleri (`-m office`) 60/60 geçiyor |
+| Test | 1885 geçiyor, 65 atlanıyor; Office COM testleri (`-m office`) 60/60 geçiyor |
 | Lint (ruff) | Temiz |
 | Kaynak dosya | 82 Python dosyası, ~21 bin satır |
 | Test dosyası | 50 dosya, ~15 bin satır |
@@ -87,10 +87,16 @@ ve kısayol klasörlerinde iz kalmıyor. Arayüzde ilk çalıştırma diyaloğu 
 sekmesi artık gerçekten kuruyor/kaldırıyor. Sağ tık "PDF'e çevir" komutunun Gezgin'den
 tetiklenmesi Smart App Control yüzünden donmuş arayüzle denenemedi.
 
-### 3.3 Yayın için kalanlar
-- Smart App Control engelini çöz (bkz. 3.1), temiz bir tam derleme al.
-- `docs/screenshot.png` çek (nötr örnek dosyalar, kullanıcı adı görünmeyen bir yol).
-- `CHANGELOG.md` yazıldı; sürüm tarihini ekle, `v2.0.0` etiketini at, GitHub Release'e iki zip'i yükle.
+### 3.3 Yayınlar
+- **v2.0.0** (2026-12-02) ve **v2.1.0** (2026-12-03, arayüz yenilemesi) GitHub Releases'ta, iki zip ile.
+- Kod imzalama bilerek ertelendi; derleme `-NoVenv -SkipTests -SkipSmoke` ile alınıyor
+  (Smart App Control yeni exe'nin duman testini engelliyor). Masaüstü kısayolundan açılıyor.
+- Arayüzün tasarım dili `docs/UI_REFRESH.md`'de; ekran görüntüleri `scripts/screenshots.py` ile alınır.
+  Tasarımın baştan sona elden geçirilmesi planlanıyor.
+
+### 3.4 Arayüzde bilinen kusurlar
+- PDF sıkıştır seçiliyken diğer PDF işlemlerinin seçenekleri de görünüyor.
+- Pencere en küçük boyuttayken durum çubuğundaki arka uç etiketi kesiliyor.
 
 ---
 
@@ -110,9 +116,8 @@ tetiklenmesi Smart App Control yüzünden donmuş arayüzle denenemedi.
 - **`docs/FORMATS.md`** her dönüştürücü değişikliğinden sonra `offconv formats --markdown` ile
   yeniden üretilmeli (artık yönlendirilen çıktı UTF-8).
 - Testler `HKCU\Software\OfflineConverterTest` adlı boş bir anahtar bırakıyor.
-- **Ara sıra Qt çökmesi.** 2026-12-02'de tam test paketi bir kez %92 civarında, pytest-qt'nin
-  `_process_events` adımında segmentation fault ile durdu; sonraki 2 tam ve 3 yalnız-GUI turu
-  temiz geçti. Tekrarlarsa `pytest tests -v` ile son PASSED satırından sonraki test bulunmalı.
+- ~~Ara sıra Qt çökmesi~~ — çözüldü: `tests/gui/conftest.py` her testin sonunda kapanan
+  pencereleri siliyor (DeferredDelete).
 
 ---
 

@@ -6,7 +6,7 @@ command line in :mod:`offconv.cli` and everything UI-agnostic in
 """
 from __future__ import annotations
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 APP_NAME = "Offline Converter"
 APP_USER_MODEL_ID = "SelimGencc.OfflineConverter"
 

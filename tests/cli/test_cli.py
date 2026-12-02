@@ -82,7 +82,7 @@ def test_help_exits_zero(capsys) -> None:
 
 def test_version(capsys) -> None:
     assert cli.main(["--version"]) == cli.EXIT_OK
-    assert "2.0.0" in capsys.readouterr().out
+    assert "2.1.0" in capsys.readouterr().out
 
 
 def test_no_command_prints_help(capsys) -> None:
@@ -125,7 +125,7 @@ def test_convert_accepts_the_full_flag_set() -> None:
 def test_doctor_lists_paths_and_backends(context, capsys) -> None:
     assert run(["doctor"], context) == cli.EXIT_OK
     out = capsys.readouterr().out
-    assert "Offline Converter 2.0.0" in out
+    assert "Offline Converter 2.1.0" in out
     assert "Folders" in out and "Backends" in out and "Converters" in out
     for backend_id in ("ffmpeg", "pymupdf", "office.word", "bsdtar"):
         assert backend_id in out
@@ -135,7 +135,7 @@ def test_doctor_lists_paths_and_backends(context, capsys) -> None:
 def test_doctor_json(context, capsys) -> None:
     assert run(["doctor", "--json"], context) == cli.EXIT_OK
     data = json.loads(capsys.readouterr().out)
-    assert data["app"]["version"] == "2.0.0"
+    assert data["app"]["version"] == "2.1.0"
     assert set(data["backends"]) == set(BACKEND_IDS)
     assert data["backends"]["office.word"]["available"] is False
     assert data["backends"]["office.word"]["hint"]
@@ -1018,7 +1018,7 @@ def test_python_dash_m_offconv_cli_runs() -> None:
     completed = subprocess.run([sys.executable, "-m", "offconv.cli", "--version"],
                                capture_output=True, text=True, timeout=120, check=False)
     assert completed.returncode == 0, completed.stderr
-    assert "2.0.0" in completed.stdout
+    assert "2.1.0" in completed.stdout
 
 
 def test_console_script_points_at_main() -> None:
@@ -1208,7 +1208,7 @@ def test_redirected_json_output_is_utf8(context, monkeypatch) -> None:
     monkeypatch.setattr(sys, "stdout", out)
     assert cli.main(["--lang", "tr", "doctor", "--json"], context=context) == cli.EXIT_OK
     data = json.loads(_written(out).decode("utf-8"))
-    assert data["app"]["version"] == "2.0.0"
+    assert data["app"]["version"] == "2.1.0"
 
 
 def test_piped_process_output_is_utf8() -> None:

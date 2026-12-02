@@ -7,7 +7,7 @@ and fonts — 17 converters, ~2,600 source/target routes, one window.
 No upload, no account, no telemetry, no background service. Everything runs on your machine,
 including the parts that need Microsoft Office or ffmpeg.
 
-<!-- Screenshot: add docs/screenshot.png once the v2.1 interface refresh lands. -->
+![Offline Converter: the queue grouped by file type, with targets and options on the right](docs/screenshot.png)
 
 ---
 
