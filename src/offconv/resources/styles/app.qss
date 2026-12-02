@@ -1223,3 +1223,62 @@ QPlainTextEdit#logView {
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 9pt;
 }
+
+/* === ui-pane === */
+/* Right pane "Hedef ve seçenekler" (UI_REFRESH 5.2): target tiles, options form, output panel. */
+QLabel#optionLabel {
+  color: {text};
+  font-weight: 600;
+}
+
+QLabel#outputExample {
+  color: {text};
+  font-weight: 600;
+}
+
+QLabel#outputExample[empty="true"] {
+  color: {faint};
+  font-weight: normal;
+}
+
+QToolButton#advancedToggle {
+  padding: 4px 8px 4px 4px;
+  color: {muted};
+  font-weight: 600;
+}
+
+QToolButton#advancedToggle:checked {
+  background: transparent;
+  color: {text};
+}
+
+QFrame#targetListPopup {
+  background: {surface};
+  border: 1px solid {border_strong};
+  border-radius: 8px;
+}
+
+QFrame#targetListPopup QListWidget {
+  border: none;
+  background: {surface};
+}
+
+QFrame#targetListPopup QListWidget::item {
+  min-height: 28px;
+  padding: 2px 6px;
+}
+
+QListWidget#optionChecklist {
+  border: 1px solid {border};
+  border-radius: 6px;
+  background: {surface};
+}
+QWidget#optionsContent QFrame[role="segmented"] QToolButton {
+  padding: 4px 8px;
+}
+
+QPushButton#allTargetsButton {
+  color: {accent};
+  font-weight: 600;
+}
+/* === end ui-pane === */
