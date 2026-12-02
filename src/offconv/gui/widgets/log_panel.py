@@ -5,7 +5,7 @@ import logging
 from collections import deque
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 from offconv import log as applog
+from offconv.gui import theme
+from offconv.gui.widgets.ui_kit import set_variant
 from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.log_panel")
@@ -55,8 +57,13 @@ class LogPanel(QWidget):
         self._level_combo.currentIndexChanged.connect(self._on_level_changed)
         self._open_button = QPushButton(self)
         self._open_button.clicked.connect(self.open_log_file)
+        set_variant(self._open_button, "ghost", "small")
+        theme.set_icon(self._open_button, "external", "muted", 14)
         self._clear_button = QPushButton(self)
         self._clear_button.clicked.connect(self.clear)
+        set_variant(self._clear_button, "ghost", "small")
+        theme.set_icon(self._clear_button, "trash", "muted", 14)
+        self._level_label.setProperty("role", "caption")
         row.addWidget(self._level_label)
         row.addWidget(self._level_combo)
         row.addStretch(1)
@@ -73,6 +80,11 @@ class LogPanel(QWidget):
                                            | Qt.TextInteractionFlag.TextSelectableByKeyboard)
         outer.addWidget(self._view, 1)
         self.retranslate()
+
+    def sizeHint(self) -> QSize:
+        """A compact dock: about ten log lines, not half the window."""
+        hint = super().sizeHint()
+        return QSize(hint.width(), self.fontMetrics().height() * 14)
 
     # ------------------------------------------------------------------ lines
     def load_ring(self, ring: Any | None = None) -> None:

@@ -13,8 +13,17 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QDesktopServices,
+    QFont,
+    QGuiApplication,
+    QKeySequence,
+    QPainter,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -30,7 +39,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QSystemTrayIcon,
-    QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -49,6 +58,7 @@ from offconv.gui.models.queue_model import (
     QueueModel,
     human_size,
 )
+from offconv.gui.widgets.app_header import AppHeader
 from offconv.gui.widgets.drop_zone import QUICK_TOOLS_BY_KEY, DropZone
 from offconv.gui.widgets.group_header import GroupHeader
 from offconv.gui.widgets.log_panel import LogPanel
@@ -60,6 +70,7 @@ from offconv.gui.widgets.status_bar import (
     badge_label,
     discard_widget,
 )
+from offconv.gui.widgets.ui_kit import set_variant
 from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.main_window")
@@ -111,23 +122,70 @@ def load_widget_class(module: str, name: str) -> type | None:
     return getattr(imported, name, None)
 
 
-class DropOverlay(QLabel):
-    """Translucent "Bırakın: eklenecek" hint shown while a file drag is over the window."""
+class DropOverlay(QWidget):
+    """Full-window "Bırakın, kuyruğa eklensin" hint while files are dragged over the queue.
+
+    Painted from the theme tokens: an accent dashed frame on a translucent accent wash, an upload
+    bubble and the caption.  It never takes the mouse; :meth:`show_over` covers *parent*.
+    """
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setObjectName("dropOverlay")
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._text = ""
         self.hide()
 
+    def text(self) -> str:
+        return self._text
+
     def show_over(self, parent: QWidget) -> None:
-        self.setText(t("gui.drop.overlay"))
-        self.adjustSize()
-        size = self.sizeHint()
-        self.move(QPoint((parent.width() - size.width()) // 2, (parent.height() - size.height()) // 2))
+        self._text = t("gui.drop.overlay")
+        # Cover the queue area (where the files will land), not the header or the options pane.
+        stack = getattr(parent, "stack", None)
+        if stack is not None and stack.isVisibleTo(parent):
+            area = QRect(stack.mapTo(parent, QPoint(0, 0)), stack.size())
+        else:
+            central = parent.centralWidget() if isinstance(parent, QMainWindow) else None
+            area = central.geometry() if central is not None else parent.rect()
+        self.setGeometry(area)
         self.show()
         self.raise_()
+        self.update()
+
+    def paintEvent(self, _event: Any) -> None:
+        manager = theme.manager()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            wash = manager.color("accent_soft")
+            wash.setAlphaF(0.86)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(wash)
+            painter.drawRoundedRect(QRectF(self.rect()), 14, 14)
+            frame = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+            pen = QPen(manager.color("accent"), 2.0)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            pen.setDashPattern([6.0, 4.0])
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(frame, 14, 14)
+            center = QPointF(frame.center().x(), frame.center().y() - 22)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(manager.color("accent"))
+            painter.drawEllipse(center, 30, 30)
+            glyph = 28
+            painter.drawPixmap(QPointF(center.x() - glyph / 2, center.y() - glyph / 2),
+                               manager.pixmap("upload", "accent_text", glyph, self.devicePixelRatioF()))
+            font = QFont(self.font())
+            font.setPointSizeF(font.pointSizeF() + 5)
+            font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(font)
+            painter.setPen(manager.color("accent"))
+            painter.drawText(QRectF(frame.left(), center.y() + 40, frame.width(), 40),
+                             int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop), self._text)
+        finally:
+            painter.end()
 
 
 class Banner(QFrame):
@@ -140,12 +198,17 @@ class Banner(QFrame):
         gap = max(4, self.fontMetrics().height() // 2)
         self._layout.setContentsMargins(gap, gap // 2, gap, gap // 2)
         self._layout.setSpacing(gap)
+        self._icon = QLabel(self)
+        self._icon.setObjectName("bannerIcon")
+        self._icon.setFixedSize(18, 18)
+        self._layout.addWidget(self._icon)
         self._label = QLabel(self)
         self._label.setObjectName("bannerText")
         self._label.setWordWrap(True)
         self._layout.addWidget(self._label, 1)
         self._buttons: list[QPushButton] = []
         self._close = QPushButton(self)
+        set_variant(self._close, "ghost", "small")
         self._close.clicked.connect(self.hide)
         self._layout.addWidget(self._close)
         self.hide()
@@ -158,10 +221,12 @@ class Banner(QFrame):
         self._label.setText(text)
         for label, callback in buttons:
             button = QPushButton(label, self)
+            set_variant(button, "secondary", "small")
             button.clicked.connect(callback)
             self._layout.insertWidget(self._layout.count() - 1, button)
             self._buttons.append(button)
         self.setObjectName("bannerWarning" if warning else "banner")
+        theme.set_icon(self._icon, "alert-triangle" if warning else "info", "warning" if warning else "accent", 18)
         style = self.style()
         style.unpolish(self)
         style.polish(self)
@@ -199,8 +264,8 @@ class MainWindow(QMainWindow):
 
         self.model = QueueModel(session, self)
         self._build_actions()
-        # The toolbar owns the preset row (Section 6.1), so it is built before the central widget.
-        self._build_toolbar()
+        # The header owns the preset chips (UI_REFRESH 5.1), so it is built before the central widget.
+        self._build_header()
         self._build_central()
         self._build_menus()
         self._build_log_dock()
@@ -255,7 +320,8 @@ class MainWindow(QMainWindow):
         self.act_paste = make("paste", "gui.action.paste", QKeySequence.StandardKey.Paste)
         self.act_exit = make("exit", "gui.action.exit", "Alt+F4")
         self.act_remove = make("remove", "gui.action.remove", QKeySequence.StandardKey.Delete, "remove")
-        self.act_clear_finished = make("clearFinished", "gui.action.clear_finished", "Ctrl+Shift+Del")
+        self.act_clear_finished = make("clearFinished", "gui.action.clear_finished", "Ctrl+Shift+Del",
+                                       "trash")
         self.act_clear_all = make("clearAll", "gui.action.clear_all")
         self.act_select_all = make("selectAll", "gui.action.select_all", QKeySequence.StandardKey.SelectAll)
         self.act_retry_failed = make("retryFailed", "gui.action.retry_failed", "Ctrl+R", "retry")
@@ -361,29 +427,62 @@ class MainWindow(QMainWindow):
 
     def _build_central(self) -> None:
         central = QWidget(self)
+        central.setObjectName("centralPage")
+        central.setProperty("role", "page")
         outer = QVBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        outer.addWidget(self.header)
         self.banner = Banner(central)
-        outer.addWidget(self.banner)
+        banner_row = QHBoxLayout()
+        banner_row.setContentsMargins(16, 12, 16, 0)
+        banner_row.addWidget(self.banner)
+        outer.addLayout(banner_row)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
+        self.splitter.setObjectName("mainSplitter")
         self.splitter.setChildrenCollapsible(False)
 
         left = QWidget(self.splitter)
+        left.setObjectName("queuePane")
         left_layout = QVBoxLayout(left)
-        gap = max(4, self.fontMetrics().height() // 2)
-        left_layout.setContentsMargins(gap, gap // 2, gap // 2, gap // 2)
-        left_layout.setSpacing(gap // 2)
+        left_layout.setContentsMargins(16, 12, 8, 12)
+        left_layout.setSpacing(8)
+
+        # Title row of the queue: "KUYRUK  12 dosya · 8 grup"  ...  [Hepsini PDF yap] [Bitenleri temizle]
+        self.queue_header = QWidget(left)
+        self.queue_header.setObjectName("queueHeader")
+        header_row = QHBoxLayout(self.queue_header)
+        header_row.setContentsMargins(2, 0, 0, 0)
+        header_row.setSpacing(8)
         self.queue_title = QLabel(left)
+        self.queue_title.setObjectName("queueTitle")
+        self.queue_title.setProperty("role", "section")
         self.queue_hint = QLabel(left)
         self.queue_hint.setObjectName("queueHint")
-        header_row = QHBoxLayout()
+        self.queue_hint.setProperty("role", "caption")
         header_row.addWidget(self.queue_title)
         header_row.addWidget(self.queue_hint)
         header_row.addStretch(1)
-        left_layout.addLayout(header_row)
+
+        self.everything_pdf_button = QPushButton(left)
+        self.everything_pdf_button.setObjectName("everythingPdfButton")
+        self.everything_pdf_button.setDefault(False)
+        self.everything_pdf_button.setAutoDefault(False)
+        self.everything_pdf_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.everything_pdf_button.setIcon(theme.file_badge_icon("pdf", 16))
+        set_variant(self.everything_pdf_button, "ghost", "small")
+        self.everything_pdf_button.clicked.connect(self.act_everything_pdf.trigger)
+        header_row.addWidget(self.everything_pdf_button)
+        self.clear_finished_button = QToolButton(left)
+        self.clear_finished_button.setObjectName("clearFinishedButton")
+        self.clear_finished_button.setDefaultAction(self.act_clear_finished)
+        self.clear_finished_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.clear_finished_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        set_variant(self.clear_finished_button, "ghost", "small")
+        header_row.addWidget(self.clear_finished_button)
+        left_layout.addWidget(self.queue_header)
 
         self.stack = QStackedWidget(left)
         self.view = QueueView(self.stack)
@@ -394,24 +493,8 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.view)
         left_layout.addWidget(self.stack, 1)
 
-        # Section 6.1 puts "Hepsini PDF yap" under the queue, not in the toolbar; the toolbar row
-        # is the preset row and every pixel there belongs to the chips.
-        self.queue_summary = QLabel(left)
-        self.queue_summary.setObjectName("statusCounts")
-        self.everything_pdf_button = QPushButton(left)
-        self.everything_pdf_button.setObjectName("everythingPdfButton")
-        self.everything_pdf_button.setDefault(False)
-        self.everything_pdf_button.setAutoDefault(False)
-        self.everything_pdf_button.clicked.connect(self.act_everything_pdf.trigger)
-        summary_row = QHBoxLayout()
-        summary_row.setContentsMargins(0, 0, 0, 0)
-        summary_row.addWidget(self.queue_summary, 1)
-        summary_row.addWidget(self.everything_pdf_button)
-        left_layout.addLayout(summary_row)
-
         self.options_pane = self._build_options_pane()
-        # Without the preset bar the pane's size hint is small enough for the splitter to open it
-        # at ~200 px, which clips every option label; 62/38 of Section 6.1 needs a real floor.
+        # Without a floor the splitter opens the pane at ~200 px, which clips every option label.
         self.options_pane.setMinimumWidth(self.fontMetrics().height() * 20)
         self.splitter.addWidget(left)
         self.splitter.addWidget(self.options_pane)
@@ -420,13 +503,11 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.splitter, 1)
 
         self.status = StatusBar(central)
-        # Section 6.1 draws "[> Donustur] [# Iptal] [Gunluk]" - Pause lives on the Convert menu.
-        # A fourth button costs ~90 px, which at the 940 px minimum width is exactly what pushed
-        # the counts label to zero and squeezed the backend badges.
-        self.status.bind_actions(start=self.act_start, cancel=self.act_cancel,
-                                 log=self.act_log)
+        # The run buttons live in the header (UI_REFRESH 5.1); the bar keeps the log toggle only.
+        self.status.bind_actions(log=self.act_log)
         self.status.backendClicked.connect(lambda _bid: self.open_dialog("backends"))
         self.status.recurseToggled.connect(self._on_recurse_toggled)
+        self.queue_summary = self.status.summary_label
         outer.addWidget(self.status)
         self.setCentralWidget(central)
 
@@ -500,62 +581,55 @@ class MainWindow(QMainWindow):
         if signal is not None and hasattr(signal, "connect"):
             signal.connect(slot)
 
-    def _build_toolbar(self) -> None:
-        """Section 6.1: ``[+ Dosya] [+ Klasör]  Ön ayarlar: [▾]  [★ …] [★ …]   ⚙ ◐ ?``.
+    def _build_header(self) -> None:
+        """UI_REFRESH 5.1: ``[mark] Offline Converter [Dosya ekle] [Klasör ekle] | ★ chips  ⏱ ⚙ ◐ ? [▶ Dönüştür]``.
 
-        The preset row belongs here, not in the options pane: the pane is ~450 px wide, which is
-        not enough for a combo, four chips and two buttons - every chip collapsed to "★ ...F".
+        Every button is bound to an action, so shortcuts and enabled states live in one place.
         """
-        self.toolbar = QToolBar("main", self)
-        self.toolbar.setObjectName("mainToolbar")
-        self.toolbar.setMovable(False)
-        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.toolbar.setIconSize(QSize(TOOLBAR_ICON, TOOLBAR_ICON))
+        self.header = AppHeader(self)
         self.act_add_files.setIconText(t("gui.toolbar.add_files"))
         self.act_add_folder.setIconText(t("gui.toolbar.add_folder"))
-        self.act_settings.setIconText(t("gui.toolbar.settings"))
-        self.act_theme.setIconText(t("gui.toolbar.theme"))
-        self.act_formats.setIconText(t("gui.toolbar.help"))
-        self.act_presets.setIconText(t("gui.toolbar.presets"))
-        self.toolbar.addAction(self.act_add_files)
-        self.toolbar.addAction(self.act_add_folder)
-        self.toolbar.addSeparator()
+        self.header.add_action_button(self.act_add_files)
+        self.header.add_action_button(self.act_add_folder)
 
         preset_bar_cls = load_widget_class("offconv.gui.widgets.preset_bar", "PresetBar")
-        self.preset_bar = preset_bar_cls(self.toolbar) if preset_bar_cls else None
+        self.preset_bar = preset_bar_cls(self.header) if preset_bar_cls else None
         if self.preset_bar is not None:
             compact = getattr(self.preset_bar, "set_compact", None)
             if compact is not None:
                 compact(True)
-            self.preset_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            self.toolbar.addWidget(self.preset_bar)
+            self.header.set_preset_bar(self.preset_bar)
             self._connect_optional(self.preset_bar, "presetChosen", self.apply_preset_to_queue)
             self._connect_optional(self.preset_bar, "manageRequested",
                                    lambda: self.open_dialog("preset_editor"))
             self._connect_optional(self.preset_bar, "saveAsRequested",
                                    lambda: self.open_dialog("preset_editor"))
         else:
-            self.toolbar.addAction(self.act_presets)
-            spacer = QWidget(self.toolbar)
+            spacer = QWidget(self.header)
             spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            self.toolbar.addWidget(spacer)
+            self.header.set_preset_bar(spacer)
 
-        self.toolbar.addSeparator()
-        # Icon only, as drawn in Section 6.1: the captions cost ~140 px the preset chips need.
-        for action in (self.act_settings, self.act_theme, self.act_formats):
-            self.toolbar.addAction(action)
-            button = self.toolbar.widgetForAction(action)
-            if button is not None:
-                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        self.addToolBar(self.toolbar)
+        for action in (self.act_history, self.act_settings, self.act_theme, self.act_formats):
+            self.header.add_icon_button(action)
+        self.convert_button = self.header.convert_button
+        self.header.convertClicked.connect(self._on_convert_clicked)
         self._apply_toolbar_tooltips()
 
+    def _on_convert_clicked(self) -> None:
+        """The header's primary button: start the batch, or stop it while it runs."""
+        if self.header.is_running():
+            if self.act_cancel.isEnabled():
+                self.act_cancel.trigger()
+        elif self.act_start.isEnabled():
+            self.act_start.trigger()
+
     def _apply_toolbar_tooltips(self) -> None:
-        """The icon-only trailing buttons must still name themselves on hover."""
+        """The icon-only header buttons must still name themselves on hover."""
         for action, key in ((self.act_settings, "gui.action.settings"),
                             (self.act_theme, "gui.action.theme"),
-                            (self.act_formats, "gui.action.formats")):
-            action.setToolTip(f"{t(key)}  {action.shortcut().toString()}".strip())
+                            (self.act_formats, "gui.action.formats"),
+                            (self.act_history, "gui.action.history")):
+            action.setToolTip(f"{t(key).rstrip('.…')}  {action.shortcut().toString()}".strip())
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
@@ -611,7 +685,17 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.log_dock)
         self.log_dock.hide()
         self.act_log.toggled.connect(self.log_dock.setVisible)
+        self.act_log.toggled.connect(self._size_log_dock)
         self.log_dock.visibilityChanged.connect(self._on_log_visibility)
+        self._log_dock_sized = False
+
+    def _size_log_dock(self, visible: bool) -> None:
+        """The first time the log opens it takes ~12 lines, not half of the window."""
+        if visible and not self._log_dock_sized:
+            self._log_dock_sized = True
+            height = self.fontMetrics().height() * 13
+            QTimer.singleShot(0, lambda: self.resizeDocks([self.log_dock], [height],
+                                                          Qt.Orientation.Vertical))
 
     def _on_log_visibility(self, visible: bool) -> None:
         if bool(visible) != self.act_log.isChecked():
@@ -934,13 +1018,20 @@ class MainWindow(QMainWindow):
         self.act_pause.setEnabled(has_jobs)
         self.act_retry_failed.setEnabled(
             any(s.state is JobState.FAILED for s in self.model.snapshots()))
+        stoppable = running or engine.batch_active
+        self.header.set_convert_state(
+            running=bool(stoppable), count=self.model.pending_count(),
+            enabled=bool(self.act_cancel.isEnabled() if stoppable
+                         else self.act_start.isEnabled() and self.model.pending_count() > 0),
+            shortcut=self.act_start.shortcut().toString(QKeySequence.SequenceFormat.NativeText))
 
     def _refresh_status(self) -> None:
         progress = self.session.engine.batch_progress()
         self.status.set_progress(progress)
         counts = self.model.counts()
-        self.queue_summary.setText(t("gui.queue.summary", files=counts["files"],
-                                     groups=counts["groups"], size=human_size(counts["size"])))
+        summary = (t("gui.queue.summary", files=counts["files"], groups=counts["groups"],
+                     size=human_size(counts["size"])) if counts["files"] else "")
+        self.status.set_summary(summary)
         if self.session.engine.running:
             percent = round(float(progress.get("fraction") or 0.0) * 100)
             self.setWindowTitle(t("gui.window.title_running", percent=percent, app=APP_NAME))
@@ -1422,7 +1513,10 @@ class MainWindow(QMainWindow):
 
     # =================================================================== view
     def _update_stack(self) -> None:
-        self.stack.setCurrentWidget(self.drop_zone if self.model.is_empty() else self.view)
+        empty = self.model.is_empty()
+        self.stack.setCurrentWidget(self.drop_zone if empty else self.view)
+        # The hero says everything while the queue is empty; the title row belongs to the queue.
+        self.queue_header.setVisible(not empty)
         self._update_run_actions()
 
     def set_options_pane_visible(self, visible: bool) -> None:
@@ -1437,6 +1531,7 @@ class MainWindow(QMainWindow):
         if action is not None and not action.isChecked():
             action.setChecked(True)
         theme.set_icon(self.act_theme, THEME_ICONS.get(self.theme.mode, "auto"), "text", TOOLBAR_ICON)
+        self.act_theme.setToolTip(f'{t("gui.action.theme")}: {t(f"gui.theme.{self.theme.mode}")}')
 
     def cycle_theme(self) -> str:
         self.set_theme(self.theme.next_mode())
@@ -1491,6 +1586,8 @@ class MainWindow(QMainWindow):
         self.everything_pdf_button.setToolTip(
             f'{t("gui.action.everything_pdf")}  {self.act_everything_pdf.shortcut().toString()}')
         self._apply_toolbar_tooltips()
+        if self.theme is not None:
+            self.act_theme.setToolTip(f'{t("gui.action.theme")}: {t(f"gui.theme.{self.theme.mode}")}')
         self.select_group(self._current_group)
         self.log_dock.setWindowTitle(t("gui.log.title"))
         placeholder = getattr(self, "options_placeholder", None)
@@ -1504,6 +1601,7 @@ class MainWindow(QMainWindow):
                 retranslate()
         self._refresh_backends()
         self._refresh_status()
+        self._update_stack()
 
     # ================================================================ lifecycle
     def apply_launch(self, files: Sequence[Path] = (), *, target: str | None = None,

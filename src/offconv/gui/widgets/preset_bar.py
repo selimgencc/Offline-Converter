@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QToolButton,
@@ -24,11 +25,15 @@ from PySide6.QtWidgets import (
 )
 
 from offconv.core.presets import Preset
+from offconv.gui import theme
 from offconv.i18n import t
 
 log = logging.getLogger("offconv.gui.preset_bar")
 
-CHIP_PREFIX = "★ "          # the star of the "[* Ders -> PDF]" chips
+#: Text in front of a chip's name.  v2.1 draws the star as a themed icon instead of a "★ " glyph,
+#: so the caption is the bare name (the constant stays for callers that compose chip texts).
+CHIP_PREFIX = ""
+CHIP_ICON = "star"
 ELLIPSIS = "…"
 
 
@@ -57,7 +62,12 @@ class PresetChip(QToolButton):
         self._name = name
         self._full = CHIP_PREFIX + name
         self.setObjectName("presetChip")
+        self.setProperty("chip", "true")
         self.setAutoRaise(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setIconSize(QSize(14, 14))
+        theme.set_icon(self, CHIP_ICON, "warning", 14)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         super().setText(self._full)
 
@@ -137,7 +147,23 @@ class PresetBar(QWidget):
 
         self._chip_row = QHBoxLayout()
         self._chip_row.setContentsMargins(0, 0, 0, 0)
+        self._chip_row.setSpacing(6)
         layout.addLayout(self._chip_row)
+
+        # Compact (header) mode: one "Ön ayarlar" chip whose menu lists every preset, save-as and
+        # manage; the pinned chips that do not fit the header are hidden (the menu still has them).
+        self._menu_button = QToolButton(self)
+        self._menu_button.setObjectName("presetMenuButton")
+        self._menu_button.setProperty("chip", "true")
+        self._menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._menu_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        theme.set_icon(self._menu_button, "layers", "muted", 14)
+        self._menu = QMenu(self._menu_button)
+        self._menu.aboutToShow.connect(self._fill_menu)
+        self._menu_button.setMenu(self._menu)
+        self._menu_button.hide()
+        layout.addWidget(self._menu_button)
         layout.addStretch(1)
 
         self._save_button = QPushButton(self)
@@ -161,9 +187,94 @@ class PresetBar(QWidget):
         self._compact = bool(compact)
         self._save_button.setVisible(not self._compact)
         self._manage_button.setVisible(not self._compact)
+        self._label.setVisible(not self._compact)
+        self._combo.setVisible(not self._compact)
+        self._menu_button.setVisible(self._compact)
+        self._fit_chips(self.width())
+        self.updateGeometry()
 
     def is_compact(self) -> bool:
         return self._compact
+
+    @property
+    def menu_button(self) -> QToolButton:
+        """The compact mode's "Ön ayarlar" button (its menu lists every preset)."""
+        return self._menu_button
+
+    def _fill_menu(self) -> None:
+        """(Re)build the compact menu: pinned first, then the rest, then save-as / manage."""
+        self._menu.clear()
+        pinned = [p for p in (self.preset(pid) for pid in self._pinned) if p is not None]
+        others = [p for p in self._presets if p.id not in self._pinned]
+        if pinned:
+            self._menu.addSection(t("gui.header.pinned"))
+            for preset in pinned:
+                self._add_menu_entry(preset)
+        if others:
+            self._menu.addSection(t("gui.header.all_presets"))
+            for preset in others:
+                self._add_menu_entry(preset)
+        self._menu.addSeparator()
+        save = self._menu.addAction(theme.icon("save", "muted", 16), t("gui.header.save_preset"))
+        save.triggered.connect(self.saveAsRequested)
+        manage = self._menu.addAction(theme.icon("settings", "muted", 16), t("gui.header.manage_presets"))
+        manage.triggered.connect(self.manageRequested)
+
+    def _add_menu_entry(self, preset: Preset) -> None:
+        target = str(preset.target or "")
+        icon = theme.file_badge_icon(target, 16) if target else theme.icon(CHIP_ICON, "warning", 16)
+        text = preset.display_name()
+        if preset.hotkey:
+            text = f"{text}\tCtrl+{preset.hotkey}"
+        action = self._menu.addAction(icon, text)
+        action.setToolTip(self._tooltip(preset))
+        action.setProperty("preset_id", preset.id)
+        action.triggered.connect(lambda _checked=False, pid=preset.id: self.presetChosen.emit(pid))
+
+    def menu_actions(self) -> list:
+        """The compact menu's preset entries, freshly built (tests)."""
+        self._fill_menu()
+        return [a for a in self._menu.actions() if a.property("preset_id")]
+
+    # ------------------------------------------------------------ overflow
+    def _fit_chips(self, width: int) -> None:
+        """Compact mode: show the chips that fit whole, in order; hide the rest."""
+        if not self._compact:
+            for chip in self._chips:
+                chip.setVisible(True)
+            return
+        spacing = self._chip_row.spacing()
+        room = width - self._menu_button.sizeHint().width() - spacing
+        used = 0
+        overflow = False
+        for chip in self._chips:
+            need = chip.sizeHint().width() + (spacing if used else 0)
+            if overflow or used + need > room:
+                overflow = True
+                chip.setVisible(False)
+                continue
+            chip.setVisible(True)
+            used += need
+
+    def visible_chips(self) -> list[PresetChip]:
+        return [chip for chip in self._chips if not chip.isHidden()]
+
+    def minimumSizeHint(self) -> QSize:
+        if self._compact:
+            return self._menu_button.sizeHint()
+        return super().minimumSizeHint()
+
+    def sizeHint(self) -> QSize:
+        if not self._compact:
+            return super().sizeHint()
+        spacing = self._chip_row.spacing()
+        width = self._menu_button.sizeHint().width() + sum(
+            chip.sizeHint().width() + spacing for chip in self._chips)
+        return QSize(width + spacing, self._menu_button.sizeHint().height())
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        self._fit_chips(event.size().width())
 
     # ----------------------------------------------------------------- model
     def set_presets(self, presets: Sequence[Preset], pinned: Iterable[str] | None = None) -> None:
@@ -218,6 +329,8 @@ class PresetBar(QWidget):
             chip.clicked.connect(lambda _checked=False, pid=preset.id: self.presetChosen.emit(pid))
             self._chip_row.addWidget(chip)
             self._chips.append(chip)
+        self._fit_chips(self.width())
+        self.updateGeometry()
 
     @staticmethod
     def _tooltip(preset: Preset) -> str:
@@ -256,6 +369,8 @@ class PresetBar(QWidget):
         self._save_button.setToolTip(t("forms.save_preset_tip"))
         self._manage_button.setText(t("forms.preset.manage"))
         self._combo.setToolTip(t("forms.preset.label"))
+        self._menu_button.setText(t("gui.header.presets_menu"))
+        self._menu_button.setToolTip(t("forms.preset.label"))
         current = self._combo.currentData()
         self._rebuild()
         self.select(str(current) if current else None)

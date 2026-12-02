@@ -1344,3 +1344,190 @@ QLabel#formatsDropHint {
   padding: 10px 12px;
 }
 /* === end ui-dialogs === */
+
+/* === ui-main === */
+/* Main window (UI_REFRESH 5.1): header bar, empty-state hero, queue cards, summary bar.      */
+/* Owned by the main-window work; widgets live in gui/main_window.py and gui/widgets/.        */
+
+QWidget#centralPage,
+QWidget#queuePane {
+  background: {bg};
+}
+
+/* ---- header bar */
+QWidget#appHeader {
+  background: {surface};
+  border: none;
+  border-bottom: 1px solid {border};
+}
+
+QLabel#appName {
+  color: {text};
+  font-size: 11pt;
+  font-weight: 600;
+}
+
+QFrame#headerDivider,
+QFrame#statusDivider {
+  background: {border};
+  border: none;
+}
+
+QWidget#appHeader QToolButton[variant="secondary"] {
+  padding: 5px 12px 5px 10px;
+  border-radius: 6px;
+}
+
+QWidget#appHeader QToolButton[variant="icon"] {
+  padding: 6px;
+}
+
+QToolButton#presetChip {
+  padding: 4px 12px 4px 8px;
+  border-radius: 14px;
+}
+
+QToolButton#presetMenuButton,
+QToolButton#targetPill {
+  padding: 4px 26px 4px 10px;
+  border-radius: 14px;
+}
+
+QToolButton#targetPill {
+  font-weight: 600;
+  background: {surface};
+  border: 1px solid {border_strong};
+}
+
+QToolButton#targetPill:hover,
+QToolButton#presetMenuButton:hover {
+  border-color: {accent};
+  background: {accent_soft};
+}
+
+QToolButton#presetMenuButton::menu-indicator,
+QToolButton#targetPill::menu-indicator {
+  image: url("{icon:chevron-down:muted:12}");
+  subcontrol-origin: padding;
+  subcontrol-position: center right;
+  width: 12px;
+  height: 12px;
+  right: 9px;
+}
+
+QPushButton#convertButton {
+  min-width: 132px;
+  padding: 8px 18px 8px 14px;
+}
+
+/* ---- banner */
+QFrame#banner,
+QFrame#bannerWarning {
+  border-radius: 8px;
+}
+
+/* ---- empty-state hero */
+QWidget#dropZone,
+QFrame#dropZone {
+  background: transparent;
+  border: none;
+}
+
+QWidget#dropZonePage {
+  background: transparent;
+}
+
+QLabel#dropZoneTitle {
+  color: {text};
+  font-size: 17pt;
+  font-weight: 600;
+}
+
+QLabel#dropZoneSubtitle {
+  color: {muted};
+  font-size: 10pt;
+}
+
+/* ---- queue: the cards are painted by QueueView / GroupHeader on the page background */
+QTreeView#queueView {
+  background: {bg};
+  border: none;
+  border-radius: 0;
+}
+
+QTreeView#queueView::item {
+  padding: 0;
+  border: none;
+}
+
+QTreeView#queueView QHeaderView::section {
+  background: {bg};
+  color: {faint};
+  border: none;
+  padding: 2px 10px 6px 14px;
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+QFrame#groupHeader {
+  background: transparent;
+  border: none;
+}
+
+QLabel#groupTitle {
+  color: {text};
+  font-weight: 600;
+}
+
+QLabel#groupRoute {
+  font-size: 9pt;
+}
+
+QLabel#queueTitle {
+  color: {muted};
+}
+
+/* ---- summary bar */
+QWidget#statusBar {
+  background: {surface};
+  border: none;
+  border-top: 1px solid {border};
+}
+
+QLabel#queueSummary,
+QLabel#statusCounts {
+  color: {muted};
+}
+
+QToolButton#backendBadge,
+QToolButton#backendBadge[available="true"] {
+  color: {muted};
+  font-size: 9pt;
+  border: none;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+QToolButton#backendBadge:hover {
+  background: {hover};
+  color: {text};
+}
+
+QProgressBar[variant="thin-success"],
+QProgressBar[variant="thin-danger"] {
+  min-height: 6px;
+  max-height: 6px;
+  border: none;
+  border-radius: 3px;
+}
+
+QProgressBar[variant="thin-success"]::chunk {
+  background: {success};
+  border-radius: 3px;
+}
+
+QProgressBar[variant="thin-danger"]::chunk {
+  background: {danger};
+  border-radius: 3px;
+}
+/* === end ui-main === */

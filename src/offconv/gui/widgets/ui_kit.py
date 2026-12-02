@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     Property,
     QEasingCurve,
     QPointF,
+    QRect,
     QRectF,
     QSize,
     Qt,
@@ -29,6 +30,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
+    QLayoutItem,
     QSizePolicy,
     QTableView,
     QToolButton,
@@ -512,3 +515,98 @@ __all__ = [
     "SectionHeader", "SegmentedControl", "ToggleSwitch", "label", "set_role", "set_variant", "space",
     "style_table",
 ]
+
+
+# --------------------------------------------------------------------------- #
+# Wrapping layouts (phase 2, main window)
+# --------------------------------------------------------------------------- #
+
+class FlowLayout(QLayout):
+    """Lays its items out left to right and wraps them onto new lines (chips, tags).
+
+    ``FlowLayout(parent, spacing=8, center=True)`` centres every line instead of left-aligning it.
+    ``heightForWidth`` is implemented, so a parent layout gives it the height its width needs.
+    """
+
+    def __init__(self, parent: QWidget | None = None, *, spacing: int = space(2),
+                 center: bool = False) -> None:
+        super().__init__(parent)
+        self._items: list[QLayoutItem] = []
+        self._center = center
+        self.setSpacing(spacing)
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item: QLayoutItem) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int) -> QLayoutItem | None:
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int) -> QLayoutItem | None:
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self) -> Qt.Orientation:
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._arrange(QRect(0, 0, width, 0), apply=False)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._arrange(rect, apply=True)
+
+    def sizeHint(self) -> QSize:
+        width = sum(item.sizeHint().width() for item in self._visible()) + self.spacing() * max(
+            0, len(self._visible()) - 1)
+        height = max((item.sizeHint().height() for item in self._visible()), default=0)
+        margins = self.contentsMargins()
+        return QSize(width + margins.left() + margins.right(), height + margins.top() + margins.bottom())
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._visible():
+            size = size.expandedTo(item.minimumSize())
+        margins = self.contentsMargins()
+        return size + QSize(margins.left() + margins.right(), margins.top() + margins.bottom())
+
+    def _visible(self) -> list[QLayoutItem]:
+        return [item for item in self._items
+                if item.widget() is None or not item.widget().isHidden()]
+
+    def _arrange(self, rect: QRect, *, apply: bool) -> int:
+        margins = self.contentsMargins()
+        area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
+        gap = self.spacing()
+        lines: list[list[tuple[QLayoutItem, QSize]]] = [[]]
+        used = 0
+        for item in self._visible():
+            hint = item.sizeHint().boundedTo(QSize(max(1, area.width()), 1 << 20))
+            needed = hint.width() if not lines[-1] else used + gap + hint.width()
+            if lines[-1] and needed > area.width():
+                lines.append([])
+                needed = hint.width()
+            lines[-1].append((item, hint))
+            used = needed
+        y = area.top()
+        for line in lines:
+            if not line:
+                continue
+            line_height = max(hint.height() for _item, hint in line)
+            line_width = sum(hint.width() for _item, hint in line) + gap * (len(line) - 1)
+            x = area.left() + (max(0, area.width() - line_width) // 2 if self._center else 0)
+            for item, hint in line:
+                if apply:
+                    item.setGeometry(QRect(x, y + (line_height - hint.height()) // 2,
+                                           hint.width(), hint.height()))
+                x += hint.width() + gap
+            y += line_height + gap
+        return max(0, y - gap - area.top()) + margins.top() + margins.bottom()
+
+
+__all__ += ["FlowLayout"]
