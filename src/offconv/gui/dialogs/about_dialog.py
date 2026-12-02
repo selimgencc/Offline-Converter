@@ -33,6 +33,7 @@ THIRD_PARTY: tuple[tuple[str, str], ...] = (
     ("mammoth, striprtf, markdown-it-py, markdownify", "BSD-2-Clause / MIT"),
     ("PyYAML, xmltodict, tomli-w, charset-normalizer", "MIT"),
     ("py7zr, fontTools, brotli, pysubs2, Pygments", "LGPL-2.1 / MIT / BSD-3-Clause"),
+    ("Lucide icons", "ISC"),
 )
 
 
